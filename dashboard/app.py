@@ -1097,6 +1097,8 @@ def main():
         default_idx = state_names.index("Kansas")
         selected_state = st.selectbox("State", state_names, index=default_idx)
         state_fips     = STATE_FIPS[selected_state]
+        # A county uses the modes below; a metro area has one page of its own.
+        metro_selected = st.radio("Select by", ["County", "Metro area"], horizontal=True) == "Metro area"
 
         # County selector sits directly under the state; it is filled once
         # the state's data has loaded (the default depends on the mode).
@@ -1116,13 +1118,18 @@ def main():
             ["Workforce Outlook", "County Brief", "Executive Narrative", "Full Explorer"],
             index=0,
             label_visibility="collapsed",
+            disabled=metro_selected,
         )
+        if metro_selected:
+            view_mode = "Metro area"
+            st.caption("Modes apply to a county. A metro area has a single page.")
 
         if view_mode != "Full Explorer":
             show_90ci = True
             show_50ci = False
             min_pop = 0
-            st.caption("Charts for presentation. Choose Full Explorer for the detailed model views.")
+            if not metro_selected:
+                st.caption("Charts for presentation. Choose Full Explorer for the detailed model views.")
 
         if view_mode == "Full Explorer":
             st.markdown("### Chart options")
@@ -1171,6 +1178,13 @@ def main():
                     st.rerun()
                 except Exception as e:
                     st.error(f"Forecast failed: {e}")
+        return
+
+    if metro_selected:
+        from dashboard.metro_areas import render_metro_area
+        states_on_file = [f.stem.split("_s")[1] for f in OUTPUT_DIR.glob("projections_s*.parquet")]
+        render_metro_area(_pressure_table, state_fips, selected_state, FIPS_STATE, states_on_file,
+                          county_selector_placeholder)
         return
 
     # ── Load data ─────────────────────────────────────────────────────────

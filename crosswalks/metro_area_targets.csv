@@ -1,0 +1,32 @@
+state_fips,cbsa_code,cbsa_title,targeted
+08,14500,"Boulder, CO",yes
+08,17820,"Colorado Springs, CO",yes
+08,19740,"Denver-Aurora-Centennial, CO",yes
+08,22660,"Fort Collins-Loveland, CO",yes
+08,24300,"Grand Junction, CO",yes
+08,24540,"Greeley, CO",yes
+08,39380,"Pueblo, CO",yes
+20,27900,"Joplin, MO-KS",no
+20,28140,"Kansas City, MO-KS",yes
+20,29940,"Lawrence, KS",yes
+20,31740,"Manhattan, KS",yes
+20,41140,"St. Joseph, MO-KS",no
+20,45820,"Topeka, KS",yes
+20,48620,"Wichita, KS",yes
+29,16020,"Cape Girardeau, MO-IL",yes
+29,17860,"Columbia, MO",yes
+29,27620,"Jefferson City, MO",yes
+29,27900,"Joplin, MO-KS",yes
+29,28140,"Kansas City, MO-KS",yes
+29,44180,"Springfield, MO",yes
+29,41140,"St. Joseph, MO-KS",yes
+29,41180,"St. Louis, MO-IL",yes
+31,24260,"Grand Island, NE",yes
+31,30700,"Lincoln, NE",yes
+31,36540,"Omaha, NE-IA",yes
+31,43580,"Sioux City, IA-NE-SD",no
+40,21420,"Enid, OK",yes
+40,22900,"Fort Smith, AR-OK",no
+40,30020,"Lawton, OK",yes
+40,36420,"Oklahoma City, OK",yes
+40,46140,"Tulsa, OK",yes

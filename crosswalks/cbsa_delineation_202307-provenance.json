@@ -1,0 +1,15 @@
+{
+  "source_url": "https://www2.census.gov/programs-surveys/metro-micro/geographies/reference-files/2023/delineation-files/list1_2023.xlsx",
+  "source_title": "List 1. CORE BASED STATISTICAL AREAS (CBSAs), METROPOLITAN DIVISIONS, AND COMBINED STATISTICAL AREAS (CSAs), JULY 2023",
+  "authority": "OMB Bulletin No. 23-01, July 21, 2023 (2020 Standards for Delineating Core Based Statistical Areas)",
+  "prepared_by": "U.S. Census Bureau, Population Division",
+  "source_last_modified": "2023-08-04",
+  "retrieved": "2026-11-18",
+  "original_sha256": "952c4b1e78acbb54e6ec9412434b7602fedacbf021736351a63c181bdb753629",
+  "normalized_sha256_lf": "69e5bcd918a060535ffd64f1abd2453625ff826d8f1a0527b862c33414ec9d2d",
+  "county_rows": 1915,
+  "cbsa_areas": 935,
+  "metropolitan_areas": 393,
+  "micropolitan_areas": 542,
+  "method": "Read sheet 1 with the title in row 2 and headings in row 3; keep every row with a five-digit CBSA code; rename columns; add county_fips5 = state + county code; no rows added, removed or re-titled"
+}

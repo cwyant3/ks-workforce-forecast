@@ -6,11 +6,22 @@ the area is labelled partial. Arithmetic rules live in ``metro_areas`` (root).
 """
 from __future__ import annotations
 
+import importlib
+
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
 import metro_areas as areas
+
+# The hosted server picks up a code push by re-importing this page, but it can
+# keep the copy of the root module it loaded before the push. On 2026-11-28 that
+# left the page calling a function the cached copy did not have. Reload the
+# root module whenever it lacks what this page uses.
+REQUIRED_FROM_ROOT = ("area_scope", "county_rows", "working_age_forecast", "area_range", "RANGE_MEASURES")
+if not all(hasattr(areas, name) for name in REQUIRED_FROM_ROOT):
+    areas = importlib.reload(areas)
+
 from dashboard.pressure_charts import BLUE, GOLD, TEAL, draw, horizontal, style
 from dashboard.responsive import metric_columns
 from fetch_lodes import FIPS_TO_ABBR

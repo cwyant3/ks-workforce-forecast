@@ -92,6 +92,17 @@ def test_whole_metro_is_the_default_and_in_state_view_is_optional():
     assert partial and "5 of 14" in partial[0] and "switched on in the sidebar" in partial[0]
 
 
+def test_page_reloads_a_stale_copy_of_the_root_module(monkeypatch):
+    """A hosted server can re-import the page while keeping an older root module in memory."""
+    import importlib
+    import dashboard.metro_areas as page
+    monkeypatch.delattr(m, "area_range")
+    assert not hasattr(m, "area_range")
+    importlib.reload(page)
+    assert all(hasattr(page.areas, name) for name in page.REQUIRED_FROM_ROOT)
+    assert hasattr(m, "area_range")  # the same module object, reloaded in place
+
+
 def range_lines(at):
     return [x.value for x in at.markdown if "80% model range:**" in x.value]
 

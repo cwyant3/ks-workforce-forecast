@@ -723,7 +723,8 @@ def run_all_counties(acs_df: pd.DataFrame,
                      n_sim: int      = 2000,
                      return_state_simulations: bool = False,
                      random_seed: int | None = DEFAULT_RANDOM_SEED,
-                     refined: bool = False):
+                     refined: bool = False,
+                     return_county_simulations: bool = False):
     """
     Run CountyCohortModel for every county in the ACS DataFrame.
 
@@ -733,10 +734,17 @@ def run_all_counties(acs_df: pd.DataFrame,
     start_year, end_year : forecast window
     n_sim : Monte Carlo draws per county
     refined : use fit_refined_migration_model (see forecast_settings.py)
+    return_county_simulations : also return each county's simulated working-age
+        paths, {county_fips: array (n_sim, n_years)}, appended to the result.
+        Groups of counties in one state (a metro area) get a correct range by
+        adding these paths, because every county shares the statewide draw.
+        Asking for them draws no extra random numbers, so the county table is
+        identical with or without the flag.
 
     Returns
     -------
-    Long-format DataFrame with one row per (county, year).
+    Long-format DataFrame with one row per (county, year); followed by the
+    state simulation sums and the county simulations when each is requested.
     """
     base_year = acs_df["year"].max()
     baseline_df = acs_df[acs_df["year"] == base_year]
@@ -761,6 +769,7 @@ def run_all_counties(acs_df: pd.DataFrame,
               f"{np.sqrt(info['persistent_var'])*100:.2f}, annual shock sd {info['annual_sd']*100:.2f}")
 
     all_results = []
+    county_sims: dict[str, np.ndarray] = {}
     # One extra child seed drives the statewide shift every county shares.
     seed_seq = (np.random.SeedSequence(random_seed).spawn(len(counties) + 1)
                 if random_seed is not None else [None] * (len(counties) + 1))
@@ -783,7 +792,7 @@ def run_all_counties(acs_df: pd.DataFrame,
             int(seed_seq[i].generate_state(1)[0])
             if random_seed is not None else None
         )
-        if return_state_simulations:
+        if return_state_simulations or return_county_simulations:
             proj, sims = model.project(
                 start_year, end_year,
                 include_simulations=True,
@@ -811,6 +820,8 @@ def run_all_counties(acs_df: pd.DataFrame,
         proj["random_seed"]       = random_seed
 
         all_results.append(proj)
+        if return_county_simulations:
+            county_sims[fips] = sims["wf"].copy()
         if return_state_simulations:
             if i == 0:
                 state_sims = {name: values.copy() for name, values in sims.items()}
@@ -826,6 +837,11 @@ def run_all_counties(acs_df: pd.DataFrame,
         (combined["p50"] - combined["workforce_base"]) / combined["workforce_base"] * 100
     ).round(2)
 
+    if not (return_state_simulations or return_county_simulations):
+        return combined
+    result = [combined]
     if return_state_simulations:
-        return combined, state_sims
-    return combined
+        result.append(state_sims)
+    if return_county_simulations:
+        result.append(county_sims)
+    return tuple(result)

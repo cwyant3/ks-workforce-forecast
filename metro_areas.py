@@ -372,3 +372,73 @@ def commuting(lodes: pd.DataFrame, scope: AreaScope) -> dict | None:
     return dict(year=year, jobs=total, held_by_area_residents=int(flows.loc[inside, "jobs"].sum()),
                 outside_origins=outside, by_side=pd.DataFrame(by_side),
                 home_states=sorted(set(flows.h_county_fips.str[:2])), crosses_state_lines=crosses)
+
+
+# ── Ranges from simulations ──────────────────────────────────────────────────
+# A group of counties in ONE state gets a correct range by adding the counties'
+# simulated paths draw by draw: every county in a state run shares the statewide
+# migration draw, so the sum carries the modelled correlation. Counties from two
+# state runs are never added this way; their statewide draws are independent as
+# simulated, and whether they should be is an open modelling decision.
+
+RANGE_PERCENTILES = (5, 10, 25, 50, 75, 90, 95)
+RANGE_MEASURES = {"working_age": ("projections", "p50"), "participating": ("projections_effective", "eff_p50")}
+RANGE_METHOD = "percentile_of_aggregate_simulations"
+
+
+def state_area_groups(state_fips) -> dict[str, tuple[str, ...]]:
+    """CBSA code -> this state's member counties (five-digit), for every metro area touching it."""
+    state = str(state_fips).zfill(2)
+    table = delineation()
+    rows = table[table.area_type.eq(METRO) & table.state_fips.eq(state)]
+    return {code: tuple(sorted(group.county_fips5)) for code, group in rows.groupby("cbsa_code")}
+
+
+def simulate_area_percentiles(county_sims: dict, counties, years, weights=None) -> pd.DataFrame:
+    """Percentiles by year of the summed (optionally weighted) county simulations.
+
+    ``county_sims`` maps five-digit county FIPS to an array (n_sim, n_years).
+    Every listed county must be present and from the same run.
+    """
+    import numpy as np
+    missing = [c for c in counties if c not in county_sims]
+    if missing:
+        raise KeyError(f"No simulations for counties: {missing}")
+    if weights is not None and any(pd.isna(weights.get(c)) for c in counties):
+        raise ValueError("A county has no weight; a weighted area range cannot be built")
+    total = sum(county_sims[c] * (1.0 if weights is None else float(weights[c])) for c in counties)
+    if total.shape[1] != len(years):
+        raise ValueError("Simulation years do not match the forecast years")
+    out = pd.DataFrame({"year": list(years)})
+    for p in RANGE_PERCENTILES:
+        out[f"p{p}"] = np.percentile(total, p, axis=0)
+    out["mean"] = total.mean(axis=0)
+    return out
+
+
+def area_range(reader, scope: AreaScope, measure: str, county_table: pd.DataFrame):
+    """(range table, "") for the counties on the page, or (None, reason).
+
+    A range is returned only when the page's counties are all in one state, the
+    stored row covers exactly those counties, and its recorded sum of county
+    medians equals the sum from the county table now on file. The last check
+    means a range built from an earlier forecast is never drawn over a newer one.
+    """
+    value = RANGE_MEASURES[measure][1]
+    if scope.cross_state:
+        return None, "The counties come from more than one state's forecast run."
+    table = reader(f"metro_projection_s{scope.states[0]}.parquet")
+    if table is None or table.empty:
+        return None, "No simulated range is on file for this state."
+    rows = table[table.cbsa_code.eq(scope.cbsa_code) & table.measure.eq(measure)].sort_values("year")
+    if rows.empty or rows.county_fips5.iloc[0] != ",".join(sorted(scope.included)):
+        return None, "No simulated range is on file for exactly these counties."
+    if county_table.empty or value not in county_table:
+        return None, "The county forecast table is not on file."
+    current, _ = _complete_sum(county_table, "year", value, list(scope.included))
+    stored = rows.set_index("year").county_median_sum
+    current = current.reindex(stored.index)
+    if current.isna().any() or not ((current - stored).abs() <= 1e-9 * stored.abs().clip(lower=1)).all():
+        return None, "The stored range was built from an earlier county forecast and is not shown."
+    columns = ["year"] + [f"p{p}" for p in RANGE_PERCENTILES] + ["mean"]
+    return rows[columns].reset_index(drop=True), ""

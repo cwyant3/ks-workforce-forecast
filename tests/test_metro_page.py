@@ -92,6 +92,33 @@ def test_whole_metro_is_the_default_and_in_state_view_is_optional():
     assert partial and "5 of 14" in partial[0] and "switched on in the sidebar" in partial[0]
 
 
+def range_lines(at):
+    return [x.value for x in at.markdown if "80% model range:**" in x.value]
+
+
+def test_range_is_drawn_for_one_state_and_withheld_across_two():
+    at = open_state("Kansas")
+    widget(at, "selectbox", "Metro area").set_value("48620").run()
+    assert len(range_lines(at)) == 2  # working-age and participating residents
+    assert any("80% model range" in c.value for c in at.caption)
+    widget(at, "selectbox", "Metro area").set_value("28140").run()
+    assert not range_lines(at)
+    assert any("more than one state" in c.value and "Kansas counties only" in c.value for c in at.caption)
+    widget(at, "toggle", "Kansas counties only").set_value(True).run()
+    assert not at.exception and len(range_lines(at)) == 2
+
+
+def test_partial_area_shows_a_range_for_the_counties_on_the_page():
+    at = open_state("Nebraska")
+    widget(at, "selectbox", "Metro area").set_value("36540").run()
+    assert len(range_lines(at)) == 2
+    label, values = range_lines(at)[0].split(":** ")
+    low, high = (float(x.replace(",", "")) for x in values.split(" to "))
+    year = label.lstrip("*").split()[0]
+    median = float(next(x for x in at.metric if x.label == f"{year} median").value.replace(",", ""))
+    assert low < median < high
+
+
 def test_single_state_area_has_no_in_state_toggle():
     at = open_state("Kansas")
     widget(at, "selectbox", "Metro area").set_value("48620").run()

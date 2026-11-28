@@ -18,6 +18,7 @@ from fetch_qcew import SECTOR_DISPLAY_NAMES
 from geography import county_label
 
 GRAY = "#8A94A0"
+RANGE_FILL = "rgba(54,129,107,0.18)"  # TEAL at low opacity
 SELECT_BY_COUNTY, SELECT_BY_METRO = "County", "Metro area"
 
 
@@ -134,10 +135,45 @@ def _line(frame, columns, title, key, y_title):
     draw(fig, key)
 
 
-def _forecast_block(result, base, scope, state_names, key, label, color, base_label):
-    """Metrics, chart and state split for a summed median forecast."""
+def _banded(band, label, title, key):
+    """Median of the area's simulations with the 80% model range behind it."""
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=list(band.year) + list(band.year[::-1]), y=list(band.p90) + list(band.p10[::-1]),
+                             fill="toself", fillcolor=RANGE_FILL, line=dict(color="rgba(255,255,255,0)"),
+                             name="80% model range", hoverinfo="skip"))
+    fig.add_trace(go.Scatter(x=band.year, y=band.p50, mode="lines+markers", name="Median",
+                             line=dict(color=TEAL, width=2.5), marker=dict(size=5),
+                             customdata=band[["p10", "p90"]].to_numpy(),
+                             hovertemplate="%{x}: median %{y:,.0f}<br>80% range %{customdata[0]:,.0f} to "
+                                           "%{customdata[1]:,.0f}<extra></extra>"))
+    style(fig, height=320)
+    fig.update_layout(showlegend=True, yaxis_title=label)
+    fig.update_xaxes(tickmode="linear", dtick=1)
+    fig.update_yaxes(tickformat=",")
+    st.markdown(f"**{title}**")
+    draw(fig, key)
+
+
+def _forecast_block(result, base, scope, state_names, key, label, color, base_label, band=None):
+    """Metrics, chart and state split for an area forecast.
+
+    With ``band`` (the area's simulated percentiles) the line is the median of
+    the area's simulations and the 80% range is shaded. Without it the line is
+    the sum of county medians and no range is drawn.
+    """
     years = result["years"]
     split = result["by_state"]
+    if band is not None and result["combinable"]:
+        first, last = int(band.year.iloc[0]), int(band.year.iloc[-1])
+        start, end = float(band.p50.iloc[0]), float(band.p50.iloc[-1])
+        cards = [(base_label, _n(base)), (f"{first} median", _n(start)), (f"{last} median", _n(end)),
+                 (f"Change, {first} to {last}", _signed(_change(start, end)))]
+        for col, (title, value) in zip(metric_columns(len(cards), key + "-cards"), cards):
+            col.metric(title, value)
+        # Plain text, not a metric card: a card truncates the pair of numbers on a narrow screen.
+        st.markdown(f"**{last} 80% model range:** {band.p10.iloc[-1]:,.0f} to {band.p90.iloc[-1]:,.0f}")
+        _banded(band, label, f"{label}, {first}-{last}: median and 80% range of the area's simulations", key)
+        return
     if not result["combinable"]:
         st.warning(result["reason"] + " No area total is shown.")
         if not split.empty:
@@ -248,9 +284,19 @@ def render_metro_area(reader, state_fips, state_name, state_names, on_file, slot
     # ── 3. Forecast ──────────────────────────────────────────────────────
     st.divider()
     st.markdown(f"### 3. Working-age residents (18-64){part}")
-    st.caption("MODEL · Cohort-component forecast. The area figure is the sum of county median forecasts. "
-               "No range is drawn: county ranges cannot be added without overstating the area's range.")
-    _forecast_block(forecast, base, scope, state_names, "metro_forecast", "Working-age residents", TEAL, base_label)
+    band, no_band = areas.area_range(reader, scope, "working_age", proj)
+    hint = (f" Switch on \"{state_name} counties only\" in the sidebar to see a range for that state's side."
+            if scope.cross_state else "")
+    if band is not None:
+        st.caption("MODEL · Cohort-component forecast. The line is the median of the simulations for these counties, "
+                   "added draw by draw; the shaded band is the 80% model range (10th to 90th percentile). "
+                   "The tables above add county medians, which can differ slightly from this median.")
+    else:
+        st.caption("MODEL · Cohort-component forecast. The area figure is the sum of county median forecasts. "
+                   "No range is drawn: " + no_band + " County ranges cannot be added without overstating "
+                   "the range." + hint)
+    _forecast_block(forecast, base, scope, state_names, "metro_forecast", "Working-age residents", TEAL, base_label,
+                    band=band)
     methods = {state_names.get(s, s): ", ".join(x.replace("_", " ") for x in v)
                for s, v in forecast["methods"].items()}
     if len(set(methods.values())) > 1:
@@ -278,11 +324,17 @@ def render_metro_area(reader, state_fips, state_name, state_names, on_file, slot
                    "labor-force status, both summed across counties; county rates are not averaged.")
     else:
         st.info("An observed participation count is not available for every county on this page.")
-    st.caption("MODEL · Each county's median working-age forecast multiplied by that county's fixed participation "
-               "share, then summed. Participation is held constant; no range is drawn.")
+    part_band, _ = areas.area_range(reader, scope, "participating", effective)
+    if part_band is not None:
+        st.caption("MODEL · Each county's simulated working-age path multiplied by that county's fixed participation "
+                   "share, then added draw by draw. Line: median; shaded band: 80% model range. Participation is "
+                   "held constant, so the range reflects population uncertainty only.")
+    else:
+        st.caption("MODEL · Each county's median working-age forecast multiplied by that county's fixed participation "
+                   "share, then summed. Participation is held constant; no range is drawn." + hint)
     _forecast_block(participating, None if not observed else observed["effective_labor_force"], scope, state_names,
                     "metro_participating", "Participating residents", TEAL,
-                    f"Observed, {acs_period(observed['year'])}" if observed else "Observed")
+                    f"Observed, {acs_period(observed['year'])}" if observed else "Observed", band=part_band)
 
     # ── 5. Labor force and unemployment ──────────────────────────────────
     st.divider()
@@ -435,8 +487,9 @@ def render_metro_area(reader, state_fips, state_name, state_names, on_file, slot
     st.divider()
     st.markdown("### 9. What this page cannot show yet")
     limits = [
-        "**Forecast ranges.** Only medians are added. A correct range for an area needs the model's simulation "
-        "draws to be added county by county; that is not yet built.",
+        "**Forecast ranges across state lines.** A range is drawn only when the counties on the page come from "
+        "one state's forecast run. A whole metro that spans two states shows medians only, because the two "
+        "states' simulations are run separately.",
         "**Counties in states not on file.** An area that reaches into such a state is partial until that state's "
         "tables are added; it then becomes complete with no change to this page.",
         "**Commuting across state lines.** The stored commuting tables cover workers who live in the workplace's "

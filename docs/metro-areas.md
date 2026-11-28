@@ -32,8 +32,8 @@ completes its areas with no code change.
 
 | Measure | Rule |
 |---|---|
-| Working-age forecast | Sum of county medians |
-| Participating residents | Sum of county medians |
+| Working-age forecast | See "Forecast ranges" below |
+| Participating residents | See "Forecast ranges" below |
 | Participation rate | Summed labor force / summed residents |
 | Labor force, unemployed | Summed LAUS annual counts |
 | Unemployment rate | Summed unemployed / summed labor force |
@@ -55,11 +55,10 @@ Rules that apply to every row:
 
 ## What the page cannot show yet
 
-1. **Forecast ranges.** County percentiles other than the median are never
-   added. On the stored tables, adding county 10th and 90th percentiles gave a
-   2035 Kansas width of 206,522 against the true statewide width of 115,040
-   (measured 2026-11-18 at commit `4ad9b90`). The sum of county medians was
-   within 0.1% of the true state median in every year in all five states.
+1. **Forecast ranges across state lines.** A range is drawn only when the
+   counties on the page come from one state's forecast run. Kansas City,
+   St. Joseph and Joplin shown whole span two runs and show medians only; the
+   "counties only" switch shows the range for one state's side.
 2. **Counties in states not on file.** St. Louis and Cape Girardeau (Illinois),
    Omaha (Iowa), Sioux City (Iowa, South Dakota) and Fort Smith (Arkansas) are
    partial.
@@ -78,37 +77,66 @@ Rules that apply to every row:
 7. **BLS-published metro figures.** The unemployment rate is recomputed from
    county counts; it is not the rate BLS publishes for the metropolitan area.
 
-## Design for area ranges (not built)
+## Forecast ranges (built 2026-11-28)
 
-`run_all_counties` in `cohort_model.py` already adds every county's simulated
-paths into `state_sims` when `return_state_simulations` is set. The same loop
-can add them into one array per area:
+**What is shown.** When the counties on the page are all in one state, the
+working-age and participating-residents charts show the median of the area's
+simulations and a shaded 80% model range (10th to 90th percentile). That
+covers metros inside one state, the in-state counties of a partial metro, and
+one state's side of a cross-state metro. Otherwise the line is the sum of
+county medians and no range is drawn.
 
-1. Pass `area_groups`, a mapping from CBSA code to the state's member county
-   codes, built from the lookup. For each county, add its `sims["wf"]` to every
-   area that contains it.
-2. No random draw is added or reordered: each county keeps its own child seed
-   and the shared statewide draw. County and state tables must therefore come
-   out byte-identical; verify by hashing them before and after the rerun.
-3. `run_forecast.py` writes a new `metro_projection_s{fips}.parquet` with the
-   area percentiles, the member-county count, the seed and base year, and
-   `aggregate_method = percentile_of_aggregate_simulations`. No existing table
-   changes shape.
-4. The page draws the range for an area whose counties are all in one state.
+**Why county ranges are not added.** County percentiles other than the median
+do not add. On the tables at commit `4ad9b90` (2026-11-18), adding county 10th
+and 90th percentiles gave a 2035 Kansas width of 206,522 against the true
+statewide width of 115,040. For the 20 multi-county groups in the stored range
+tables the simulated 2035 width is 56% to 97% of the added county widths.
 
-Open questions before building:
+**How it is built.** `scripts/build_metro_ranges.py` re-runs a state's
+working-age forecast exactly as stored (same ACS table, youth update, settings
+and seed) with `run_all_counties(..., return_county_simulations=True)`, which
+returns each county's 2,000 simulated paths. It refuses to continue unless the
+regenerated county table equals `projections_s{fips}.parquet` value for value.
+Then, for each metro area touching the state, it adds the member counties'
+paths draw by draw and takes percentiles. Counties in one state run share the
+statewide migration draw, so the sum carries the modelled correlation.
+Participating residents weight each county's paths by its fixed participation
+share from `projections_effective_s{fips}.parquet`; participation is held
+constant, so that range reflects population uncertainty only.
 
-- **Cross-state areas.** Each state's run draws its own statewide migration
-  shift, so Kansas and Missouri draws are independent as simulated. Adding the
-  two sides needs each side's draws saved (2,000 by 10 values per area side)
-  and a decision: treat the two states' shifts as independent, which narrows
-  the range if the two sides in fact move together, or model a shared metro
-  shift, which is a change to the model.
-- **Kansas.** A Kansas rerun must leave the adopted release
-  `20261117T221214_8929b5f9` untouched; the new table would sit outside it
-  until a new release is adopted.
-- **Participating residents.** The same pass can weight each county's paths by
-  its fixed participation share to give a range for participating residents.
+**Output.** One new file per state, `data/outputs/metro_projection_s{fips}.parquet`:
+one row per area, measure and year with `p5` to `p95`, `mean`, the member
+counties, the seed, base year and `county_median_sum`. No other output is
+written; on 2026-11-28 every existing file in `data/outputs` and the adopted
+Kansas release hashed the same before and after the build.
+
+**Staleness guard.** The page draws a stored range only if `county_median_sum`
+equals the sum of county medians in the county table now on file. After any
+forecast rerun the range disappears from the page, and
+`tests/test_metro_ranges.py` fails, until the build script is run again:
+
+    python scripts/build_metro_ranges.py 20 29 08 31 40
+    python scripts/build_metro_ranges.py --check 20 29 08 31 40
+
+The build needs the single-grade enrollment cache in `data/ksde_cache`
+(`ksde_grades.parquet` for Kansas, `ccd_grades_s{fips}_novirtual_panel.parquet`
+for the refined states). That folder is not tracked.
+
+**Median.** The simulation median differs from the sum of county medians by at
+most 0.18% in any year, for either measure. The at-a-glance and member-county
+tables use the sum of county medians; the charts with a range use the
+simulation median, and say so.
+
+**Kansas.** The Kansas table is new and sits outside adopted release
+`20261117T221214_8929b5f9`. It is built from the adopted county forecast,
+reproduced exactly, and changes no Kansas figure.
+
+**Still open: whole metros across two states.** Each state's run draws its own
+statewide migration shift, so Kansas and Missouri simulations are independent
+as run. Adding the two sides needs a decision: treat the two states' shifts as
+independent, which narrows the range if the sides in fact move together, or
+model a shared metro shift, which changes the model. Until then a whole
+cross-state metro shows medians only.
 
 ## Found while building (not fixed here)
 
@@ -120,6 +148,8 @@ Open questions before building:
   not say whether they count all jobs or primary jobs.
 - The page tests add about 70 seconds to the test run, because they drive the
   real app for every metro area and every county mode.
+- `run_forecast.py` does not write the range tables; they are a separate build
+  step, guarded as described under "Forecast ranges".
 
 ## Items Requiring Verification
 

@@ -374,6 +374,79 @@ def commuting(lodes: pd.DataFrame, scope: AreaScope) -> dict | None:
                 home_states=sorted(set(flows.h_county_fips.str[:2])), crosses_state_lines=crosses)
 
 
+# ── Change within an area ────────────────────────────────────────────────────
+
+COUNTY_CHANGE_COLUMNS = ["fips5", "county_name", "state_fips", "central_outlying", "base", "last", "low", "high",
+                         "change", "change_pct", "low_pct", "high_pct", "share_base", "share_last"]
+
+
+def county_change(proj: pd.DataFrame, scope: AreaScope) -> pd.DataFrame:
+    """One row per county on the page: ACS base, last-year median and that county's own 80% range.
+
+    ``low`` and ``high`` are the county's 10th and 90th percentiles for the last
+    forecast year. They are valid one county at a time and are never added.
+    Shares are of the counties on the page. Empty unless every county has all
+    four values, so a table with a gap is not ranked as if it were complete.
+    """
+    empty = pd.DataFrame(columns=COUNTY_CHANGE_COLUMNS)
+    if proj.empty or not {"fips5", "year", "p10", "p50", "p90", "workforce_base"}.issubset(proj):
+        return empty
+    last_year = int(proj.year.max())
+    rows = proj[proj.year.eq(last_year)].drop_duplicates("fips5").set_index("fips5").reindex(list(scope.included))
+    values = rows[["workforce_base", "p10", "p50", "p90"]].apply(pd.to_numeric, errors="coerce")
+    if values.isna().any().any() or (values.workforce_base <= 0).any():
+        return empty
+    info = members(scope.cbsa_code).set_index("county_fips5").reindex(list(scope.included))
+    out = pd.DataFrame({"fips5": list(scope.included), "county_name": info.county_name.values,
+                        "state_fips": info.state_fips.values, "central_outlying": info.central_outlying.values,
+                        "base": values.workforce_base.values, "last": values.p50.values,
+                        "low": values.p10.values, "high": values.p90.values})
+    out["change"] = out["last"] - out.base
+    for name, column in (("change_pct", "last"), ("low_pct", "low"), ("high_pct", "high")):
+        out[name] = 100 * (out[column] / out.base - 1)
+    out["share_base"] = 100 * out.base / out.base.sum()
+    out["share_last"] = 100 * out["last"] / out["last"].sum()
+    out = out[COUNTY_CHANGE_COLUMNS]
+    out.attrs["last_year"] = last_year
+    return out
+
+
+def group_change(counties: pd.DataFrame, by: str) -> pd.DataFrame:
+    """Counties added up by a label (state, or central and outlying): medians only, no range."""
+    columns = [by, "counties", "base", "last", "change", "change_pct", "share_base", "share_last"]
+    if counties.empty:
+        return pd.DataFrame(columns=columns)
+    out = counties.groupby(by, sort=True).agg(counties=("fips5", "size"), base=("base", "sum"),
+                                             last=("last", "sum")).reset_index()
+    out["change"] = out["last"] - out.base
+    out["change_pct"] = 100 * (out["last"] / out.base - 1)
+    out["share_base"] = 100 * out.base / out.base.sum()
+    out["share_last"] = 100 * out["last"] / out["last"].sum()
+    return out[columns]
+
+
+def side_scope(scope: AreaScope, state_fips) -> AreaScope:
+    """The counties on the page that belong to one state, as a scope of their own."""
+    state = str(state_fips).zfill(2)
+    counties = tuple(c for c in scope.included if c[:2] == state)
+    if not counties:
+        raise ValueError(f"No county of state {state} is on this page")
+    return AreaScope(scope.cbsa_code, scope.title, state, scope.member_counties, counties)
+
+
+def side_ranges(reader, scope: AreaScope, measure: str, county_table: pd.DataFrame) -> dict:
+    """State -> stored range for that state's side of a cross-state page; {} for a one-state page."""
+    out = {}
+    if not scope.cross_state or county_table.empty:
+        return out
+    for state in scope.states:
+        rows = county_table[county_table.fips5.str[:2].eq(state)]
+        band, _ = area_range(reader, side_scope(scope, state), measure, rows)
+        if band is not None:
+            out[state] = band
+    return out
+
+
 # ── Ranges from simulations ──────────────────────────────────────────────────
 # A group of counties in ONE state gets a correct range by adding the counties'
 # simulated paths draw by draw: every county in a state run shares the statewide

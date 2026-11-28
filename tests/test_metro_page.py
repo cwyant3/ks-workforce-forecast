@@ -5,7 +5,8 @@ import pandas as pd
 import pytest
 
 import metro_areas as m
-from dashboard.metro_areas import area_option_label, member_table, overview_table
+from dashboard.metro_areas import (area_option_label, change_reading, county_names, member_table,
+                                   overview_table)
 from pressure_release import read_active, resolve_output
 
 AppTest = pytest.importorskip("streamlit.testing.v1").AppTest
@@ -74,7 +75,7 @@ def test_every_listed_metro_area_renders(state):
             assert f"{len(scope.included)} of {len(scope.member_counties)}" in partial[0]
             assert "not a total for the metropolitan area" in partial[0]
         headings = [x.value for x in at.markdown if x.value.startswith("### ")]
-        assert len([h for h in headings if h[4].isdigit()]) == 9
+        assert len([h for h in headings if h[4].isdigit()]) == 10
         # No model range is ever drawn or tabulated on the page.
         assert not [x for x in at.markdown if "p10" in x.value or "p90" in x.value]
 
@@ -114,7 +115,8 @@ def test_range_is_drawn_for_one_state_and_withheld_across_two():
     assert any("80% model range" in c.value for c in at.caption)
     widget(at, "selectbox", "Metro area").set_value("28140").run()
     assert not range_lines(at)
-    assert any("more than one state" in c.value and "Kansas counties only" in c.value for c in at.caption)
+    assert any("more than one state" in c.value and "Each state's side is shown below" in c.value
+               for c in at.caption)
     widget(at, "toggle", "Kansas counties only").set_value(True).run()
     assert not at.exception and len(range_lines(at)) == 2
 
@@ -162,3 +164,56 @@ def test_overview_counts_a_shared_area_whole_under_both_states():
     assert kansas["Labor force"] == missouri["Labor force"]
     partial = overview_table(stored, "29", ON_FILE, ["41180"], NAMES).iloc[0]
     assert partial["Coverage"].startswith("Partial: 7 of 15")
+
+
+def tables_with(at, column_suffix):
+    return [d.value for d in at.dataframe if any(str(c).endswith(column_suffix) for c in d.value.columns)]
+
+
+def test_whole_cross_state_metro_shows_each_side_with_its_own_range():
+    at = open_state("Kansas")
+    widget(at, "selectbox", "Metro area").set_value("28140").run()
+    sides = tables_with(at, "80% range")
+    assert len(sides) == 2  # working-age and participating residents
+    for table in sides:
+        assert table.State.tolist() == ["Kansas", "Missouri"]
+        column = next(c for c in table.columns if c.endswith("80% range"))
+        for text, median in zip(table[column], table[column.split()[0]]):
+            low, high = (float(x.replace(",", "")) for x in text.split(" to "))
+            assert low < median < high
+    assert not range_lines(at)  # still no range for the whole area
+
+
+def test_change_section_compares_counties_and_groups():
+    at = open_state("Kansas")
+    widget(at, "selectbox", "Metro area").set_value("28140").run()
+    assert any(x.value.startswith("### 4. Where the change is") for x in at.markdown)
+    groups = next(d.value for d in at.dataframe if "Group" in d.value.columns)
+    assert groups.Group.tolist() == ["Kansas counties", "Missouri counties", "Central counties", "Outlying counties"]
+    assert groups.Counties.iloc[:2].sum() == groups.Counties.iloc[2:].sum() == 14
+    share = next(c for c in groups.columns if c.startswith("Share, 2"))
+    assert groups[share].iloc[:2].sum() == pytest.approx(100) and groups[share].iloc[2:].sum() == pytest.approx(100)
+    scope = m.area_scope("28140", "20", ON_FILE)
+    counties = m.county_change(m.county_rows(stored, "projections", scope), scope)
+    assert groups.Change.iloc[:2].sum() == pytest.approx(counties.change.sum())
+
+
+def test_one_county_area_says_there_is_no_shift_to_show():
+    at = open_state("Kansas")
+    widget(at, "selectbox", "Metro area").set_value("29940").run()
+    assert any("one county" in i.value for i in at.info)
+    assert not [d for d in at.dataframe if "Group" in d.value.columns]
+
+
+def test_change_reading_names_the_largest_gain_and_loss():
+    scope = m.area_scope("48620", "20", ON_FILE)
+    counties = m.county_change(m.county_rows(stored, "projections", scope), scope)
+    labels = pd.Series(county_names(counties, scope.cross_state))
+    text = change_reading(counties, labels, 2035)
+    assert labels[counties.change.idxmax()] in text and f"{len(counties)} counties" in text
+    if (counties.change < 0).any():
+        assert labels[counties.change.idxmin()] in text
+    both = m.area_scope("28140", "20", ON_FILE)
+    named = county_names(m.county_change(m.county_rows(stored, "projections", both), both), True)
+    assert "Johnson County, KS" in named and "Jackson County, MO" in named  # state shown on a two-state page
+    assert all("," not in name for name in labels)                          # and left off a one-state page

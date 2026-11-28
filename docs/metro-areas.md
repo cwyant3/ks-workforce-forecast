@@ -55,10 +55,10 @@ Rules that apply to every row:
 
 ## What the page cannot show yet
 
-1. **Forecast ranges across state lines.** A range is drawn only when the
-   counties on the page come from one state's forecast run. Kansas City,
-   St. Joseph and Joplin shown whole span two runs and show medians only; the
-   "counties only" switch shows the range for one state's side.
+1. **One range for a whole metro that spans two states.** Kansas City,
+   St. Joseph and Joplin shown whole get a median for the whole area and a
+   range for each state's side, not one combined range. See "Still open" under
+   "Forecast ranges".
 2. **Counties in states not on file.** St. Louis and Cape Girardeau (Illinois),
    Omaha (Iowa), Sioux City (Iowa, South Dakota) and Fort Smith (Arkansas) are
    partial.
@@ -131,12 +131,39 @@ simulation median, and say so.
 `20261117T221214_8929b5f9`. It is built from the adopted county forecast,
 reproduced exactly, and changes no Kansas figure.
 
+**Each state's side on a whole cross-state page (2026-11-28).** A whole metro
+that spans two states shows the area median, then each state's side with its
+own stored range: a table column and one chart per side. This needs no
+assumption about how the two states move together. Chris chose to show the
+sides separately first and leave a combined range for later.
+
 **Still open: whole metros across two states.** Each state's run draws its own
 statewide migration shift, so Kansas and Missouri simulations are independent
 as run. Adding the two sides needs a decision: treat the two states' shifts as
 independent, which narrows the range if the sides in fact move together, or
 model a shared metro shift, which changes the model. Until then a whole
 cross-state metro shows medians only.
+
+## Where the change is (built 2026-11-28)
+
+Section 4 of the page compares the counties on the page, measured from the ACS
+base to the last forecast year:
+
+- **Rate of change by county:** the county's median percent change with that
+  county's own 80% range (its stored 10th and 90th percentiles for the last
+  year, divided by its base). A county range is valid one county at a time and
+  is never added.
+- **Residents added or lost by county:** the median change in residents.
+- **Change by group of counties:** state sides (on a two-state page) and
+  central against outlying counties (the federal designation in the lookup).
+  Group rows add county medians and carry no range. Shares are of the counties
+  on the page.
+- **A one-sentence reading** built from the same table: how many counties gain
+  and lose, and which county adds or loses the most.
+
+The section is left out with a note when a county lacks a forecast, and for a
+one-county page, where there is no shift between counties to show. Code:
+`metro_areas.county_change`, `group_change`, `side_ranges`.
 
 ## Found while building (not fixed here)
 

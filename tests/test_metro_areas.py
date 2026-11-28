@@ -284,3 +284,49 @@ def test_partial_areas_never_include_counties_from_states_not_on_file():
         scope = m.area_scope(code, state, STATES_ON_FILE)
         assert {c[:2] for c in scope.included} <= set(STATES_ON_FILE)
         assert scope.complete == (set(scope.included) == set(scope.member_counties))
+
+
+# ── Change within an area ────────────────────────────────────────────────────
+
+def change_rows(fips5, base, p10, p50, p90):
+    return pd.DataFrame({"fips5": fips5, "year": [2026, 2035], "p10": [base, p10], "p50": [base, p50],
+                         "p90": [base, p90], "workforce_base": base})
+
+
+def test_county_change_uses_each_countys_own_range_and_page_shares():
+    scope = m.area_scope("48620", "20", ["20"])          # Butler, Harvey, Sedgwick, Sumner
+    proj = pd.concat([change_rows("20015", 100.0, 100.0, 110.0, 130.0), change_rows("20079", 100.0, 80.0, 90.0, 95.0),
+                      change_rows("20173", 700.0, 690.0, 700.0, 720.0), change_rows("20191", 100.0, 99.0, 100.0, 101.0)])
+    table = m.county_change(proj, scope)
+    assert table.attrs["last_year"] == 2035 and table.fips5.tolist() == list(scope.included)
+    butler = table.set_index("fips5").loc["20015"]
+    assert (butler.change, butler.change_pct, butler.low_pct, butler.high_pct) == pytest.approx((10, 10, 0, 30))
+    assert butler.county_name == "Butler County" and butler.central_outlying in ("Central", "Outlying")
+    assert table.share_base.sum() == pytest.approx(100) and table.share_last.sum() == pytest.approx(100)
+    assert table.set_index("fips5").share_base["20173"] == pytest.approx(70)
+    groups = m.group_change(table, "central_outlying")
+    assert groups.counties.sum() == 4 and groups.change.sum() == pytest.approx(table.change.sum())
+    assert groups.base.sum() == pytest.approx(1000)
+
+
+def test_county_change_is_empty_when_a_county_has_no_forecast():
+    scope = m.area_scope("48620", "20", ["20"])
+    proj = pd.concat([change_rows("20015", 100.0, 100.0, 110.0, 130.0), change_rows("20173", 700.0, 690.0, 700.0, 720.0)])
+    assert m.county_change(proj, scope).empty
+    assert m.group_change(m.county_change(proj, scope), "state_fips").empty
+
+
+def test_side_ranges_cover_each_state_of_a_cross_state_page_only():
+    whole = m.area_scope("28140", "20", STATES_ON_FILE)
+    proj = m.county_rows(stored, "projections", whole)
+    sides = m.side_ranges(stored, whole, "working_age", proj)
+    assert sorted(sides) == ["20", "29"]
+    kansas = m.side_scope(whole, "20")
+    assert len(kansas.included) == 5 and not kansas.cross_state and kansas.state_fips == "20"
+    direct, _ = m.area_range(stored, m.area_scope("28140", "20", STATES_ON_FILE, whole_area=False),
+                             "working_age", proj[proj.fips5.str[:2].eq("20")])
+    pd.testing.assert_frame_equal(sides["20"], direct)
+    wichita = m.area_scope("48620", "20", STATES_ON_FILE)
+    assert m.side_ranges(stored, wichita, "working_age", m.county_rows(stored, "projections", wichita)) == {}
+    with pytest.raises(ValueError):
+        m.side_scope(wichita, "29")

@@ -18,7 +18,8 @@ import metro_areas as areas
 # keep the copy of the root module it loaded before the push. On 2026-11-28 that
 # left the page calling a function the cached copy did not have. Reload the
 # root module whenever it lacks what this page uses.
-REQUIRED_FROM_ROOT = ("area_scope", "county_rows", "working_age_forecast", "area_range", "RANGE_MEASURES")
+REQUIRED_FROM_ROOT = ("area_scope", "county_rows", "working_age_forecast", "area_range", "RANGE_MEASURES",
+                      "county_change", "group_change", "side_ranges")
 if not all(hasattr(areas, name) for name in REQUIRED_FROM_ROOT):
     areas = importlib.reload(areas)
 
@@ -165,13 +166,15 @@ def _banded(band, label, title, key):
     draw(fig, key)
 
 
-def _forecast_block(result, base, scope, state_names, key, label, color, base_label, band=None):
+def _forecast_block(result, base, scope, state_names, key, label, color, base_label, band=None, side_bands=None):
     """Metrics, chart and state split for an area forecast.
 
     With ``band`` (the area's simulated percentiles) the line is the median of
     the area's simulations and the 80% range is shaded. Without it the line is
-    the sum of county medians and no range is drawn.
+    the sum of county medians and no range is drawn for the whole page;
+    ``side_bands`` then gives each state's side its own range.
     """
+    side_bands = side_bands or {}
     years = result["years"]
     split = result["by_state"]
     if band is not None and result["combinable"]:
@@ -211,11 +214,121 @@ def _forecast_block(result, base, scope, state_names, key, label, color, base_la
         })
         table["Change"] = [_change(a, b) for a, b in zip(table[str(first)], table[str(last)])]
         table[f"Share of area, {last}"] = 100 * table[str(last)] / table[str(last)].sum()
+        if side_bands:
+            table[f"{last} 80% range"] = [
+                f"{side_bands[s].p10.iloc[-1]:,.0f} to {side_bands[s].p90.iloc[-1]:,.0f}" if s in side_bands
+                else "Not available" for s in states]
+        st.markdown(f"**{label} by state side: sum of county medians**")
         st.dataframe(table, hide_index=True, width="stretch", column_config={
             str(first): st.column_config.NumberColumn(format="%,d"),
             str(last): st.column_config.NumberColumn(format="%,d"),
             "Change": st.column_config.NumberColumn(format="%+.1f%%"),
             f"Share of area, {last}": st.column_config.NumberColumn(format="%.1f%%")})
+        shown = [s for s in states if s in side_bands]
+        for column, state in zip(st.columns(len(shown)) if shown else [], shown):
+            with column:
+                _banded(side_bands[state], label,
+                        f"{state_names.get(state, state)} counties: median and 80% range", f"{key}_side_{state}")
+
+
+def county_names(counties, cross_state):
+    """County labels; the state is added only when the page spans two states."""
+    if not cross_state:
+        return list(counties.county_name)
+    return [f"{name}, {_abbr(state)}" for name, state in zip(counties.county_name, counties.state_fips)]
+
+
+def change_reading(counties, labels, last_year):
+    """One plain sentence on where residents are added and lost; counts come from the table."""
+    growing = int((counties.change > 0).sum())
+    declining = int((counties.change < 0).sum())
+    top = counties.change.idxmax()
+    text = (f"On the median forecast, {growing} of {len(counties)} counties gain working-age residents by {last_year} "
+            f"and {declining} lose them. {labels[top]} adds the most ({counties.change[top]:+,.0f}).")
+    if declining:
+        bottom = counties.change.idxmin()
+        text += f" {labels[bottom]} loses the most ({counties.change[bottom]:+,.0f})."
+    return text
+
+
+def _change_section(counties, scope, state_names, base_year):
+    if counties.empty:
+        st.info("A forecast is not on file for every county on this page, so counties are not compared.")
+        return
+    if len(counties) == 1:
+        st.info("This page covers one county, so there is no shift between counties to show. "
+                "The county's own range is in section 3.")
+        return
+    last_year = counties.attrs.get("last_year", "")
+    base_text = acs_period(base_year) if base_year else "base"
+    counties = counties.reset_index(drop=True)
+    labels = pd.Series(county_names(counties, scope.cross_state))
+    palette = dict(zip(scope.states, [TEAL, BLUE, GOLD, GRAY]))
+    st.write(change_reading(counties, labels, last_year))
+
+    left, right = st.columns(2)
+    with left:
+        order = counties.sort_values("change_pct", ascending=False).index
+        ranked = counties.loc[order]
+        fig = go.Figure(go.Scatter(
+            x=ranked.change_pct, y=labels[order], mode="markers",
+            marker=dict(size=9, color=[palette[s] for s in ranked.state_fips]),
+            error_x=dict(type="data", symmetric=False, array=ranked.high_pct - ranked.change_pct,
+                         arrayminus=ranked.change_pct - ranked.low_pct, color="rgba(90,100,110,0.55)", thickness=1.5),
+            customdata=ranked[["low_pct", "high_pct"]].to_numpy(),
+            hovertemplate="%{y}<br>median %{x:+.1f}%<br>80% range %{customdata[0]:+.1f}% to "
+                          "%{customdata[1]:+.1f}%<extra></extra>"))
+        style(fig, height=max(260, 30 * len(counties) + 90), x_title="Percent change")
+        fig.update_layout(showlegend=False)
+        fig.add_vline(x=0, line_width=1, line_color="rgba(90,100,110,0.6)")
+        fig.update_yaxes(autorange="reversed", automargin=True, showgrid=False)
+        st.markdown(f"**Rate of change by county, {base_text} to {last_year}: median and each county's 80% range**")
+        draw(fig, "metro_change_rate")
+    with right:
+        order = counties.sort_values("change", ascending=False).index
+        ranked = counties.loc[order]
+        fig = go.Figure(go.Bar(x=ranked.change, y=labels[order], orientation="h",
+                               marker_color=[palette[s] for s in ranked.state_fips],
+                               hovertemplate="%{y}<br>%{x:+,.0f} residents<extra></extra>"))
+        style(fig, height=max(260, 30 * len(counties) + 90), x_title="Working-age residents")
+        fig.update_layout(showlegend=False)
+        fig.add_vline(x=0, line_width=1, line_color="rgba(90,100,110,0.6)")
+        fig.update_yaxes(autorange="reversed", automargin=True, showgrid=False)
+        fig.update_xaxes(tickformat=",")
+        st.markdown(f"**Residents added or lost by county, {base_text} to {last_year}: median**")
+        draw(fig, "metro_change_count")
+    if scope.cross_state:
+        st.caption("Colors: " + " · ".join(f"{name} {state_names.get(s, s)}" for s, name in
+                                           zip(scope.states, ["teal", "blue", "gold", "gray"])) + ".")
+
+    groups = []
+    if scope.cross_state:
+        by_state = areas.group_change(counties, "state_fips")
+        by_state["Group"] = [state_names.get(s, s) + " counties" for s in by_state.state_fips]
+        groups.append(by_state)
+    by_status = areas.group_change(counties, "central_outlying")
+    if len(by_status) > 1:
+        by_status["Group"] = by_status.central_outlying + " counties"
+        groups.append(by_status)
+    if groups:
+        table = pd.concat(groups, ignore_index=True)
+        shown = pd.DataFrame({
+            "Group": table.Group, "Counties": table.counties, f"Base ({base_text})": table.base,
+            f"{last_year} median": table["last"], "Change": table.change, "Change, percent": table.change_pct,
+            "Share, base": table.share_base, f"Share, {last_year}": table.share_last})
+        st.markdown("**Change by group of counties: sum of county medians**")
+        st.dataframe(shown, hide_index=True, width="stretch", column_config={
+            f"Base ({base_text})": st.column_config.NumberColumn(format="%,d"),
+            f"{last_year} median": st.column_config.NumberColumn(format="%,d"),
+            "Change": st.column_config.NumberColumn(format="%+,d"),
+            "Change, percent": st.column_config.NumberColumn(format="%+.1f%%"),
+            "Share, base": st.column_config.NumberColumn(format="%.1f%%"),
+            f"Share, {last_year}": st.column_config.NumberColumn(format="%.1f%%")})
+    st.caption(f"MODEL · County median forecasts of working-age residents (18-64), measured from the {base_text} "
+               f"base to {last_year}. Each county's bar or whisker is that county's own 80% model range for "
+               f"{last_year}; county ranges describe one county at a time and are not added. Group rows add county "
+               "medians and carry no range. Central and outlying are the federal designations in the delineation "
+               f"file. Shares are of the counties on this page. Coverage: {scope.status(state_names)}.")
 
 
 def render_metro_area(reader, state_fips, state_name, state_names, on_file, slot):
@@ -296,8 +409,9 @@ def render_metro_area(reader, state_fips, state_name, state_names, on_file, slot
     st.divider()
     st.markdown(f"### 3. Working-age residents (18-64){part}")
     band, no_band = areas.area_range(reader, scope, "working_age", proj)
-    hint = (f" Switch on \"{state_name} counties only\" in the sidebar to see a range for that state's side."
-            if scope.cross_state else "")
+    sides = areas.side_ranges(reader, scope, "working_age", proj)
+    hint = (" Each state's side is shown below with its own range, because the counties of one state share "
+            "a forecast run." if sides else "")
     if band is not None:
         st.caption("MODEL · Cohort-component forecast. The line is the median of the simulations for these counties, "
                    "added draw by draw; the shaded band is the 80% model range (10th to 90th percentile). "
@@ -307,7 +421,7 @@ def render_metro_area(reader, state_fips, state_name, state_names, on_file, slot
                    "No range is drawn: " + no_band + " County ranges cannot be added without overstating "
                    "the range." + hint)
     _forecast_block(forecast, base, scope, state_names, "metro_forecast", "Working-age residents", TEAL, base_label,
-                    band=band)
+                    band=band, side_bands=sides)
     methods = {state_names.get(s, s): ", ".join(x.replace("_", " ") for x in v)
                for s, v in forecast["methods"].items()}
     if len(set(methods.values())) > 1:
@@ -319,9 +433,14 @@ def render_metro_area(reader, state_fips, state_name, state_names, on_file, slot
                + (f" (run seed {int(seed)}, {acs_period(forecast['base_year'])} base)" if seed is not None and forecast["base_year"] else "")
                + f". Residence-based. Coverage: {scope.status(state_names)}.")
 
-    # ── 4. Participating residents ───────────────────────────────────────
+    # ── 4. Where the change is ───────────────────────────────────────────
     st.divider()
-    st.markdown(f"### 4. Participating residents{part}")
+    st.markdown(f"### 4. Where the change is{part}")
+    _change_section(areas.county_change(proj, scope), scope, state_names, forecast["base_year"])
+
+    # ── 5. Participating residents ───────────────────────────────────────
+    st.divider()
+    st.markdown(f"### 5. Participating residents{part}")
     observed = areas.participation_observed(areas.county_rows(reader, "participation", scope), scope)
     effective = areas.county_rows(reader, "projections_effective", scope)
     participating = areas.working_age_forecast(effective, scope, value="eff_p50")
@@ -336,20 +455,23 @@ def render_metro_area(reader, state_fips, state_name, state_names, on_file, slot
     else:
         st.info("An observed participation count is not available for every county on this page.")
     part_band, _ = areas.area_range(reader, scope, "participating", effective)
+    part_sides = areas.side_ranges(reader, scope, "participating", effective)
     if part_band is not None:
         st.caption("MODEL · Each county's simulated working-age path multiplied by that county's fixed participation "
                    "share, then added draw by draw. Line: median; shaded band: 80% model range. Participation is "
                    "held constant, so the range reflects population uncertainty only.")
     else:
         st.caption("MODEL · Each county's median working-age forecast multiplied by that county's fixed participation "
-                   "share, then summed. Participation is held constant; no range is drawn." + hint)
+                   "share, then summed. Participation is held constant; no range is drawn for the whole area."
+                   + (" Each state's side is shown below with its own range." if part_sides else ""))
     _forecast_block(participating, None if not observed else observed["effective_labor_force"], scope, state_names,
                     "metro_participating", "Participating residents", TEAL,
-                    f"Observed, {acs_period(observed['year'])}" if observed else "Observed", band=part_band)
+                    f"Observed, {acs_period(observed['year'])}" if observed else "Observed", band=part_band,
+                    side_bands=part_sides)
 
-    # ── 5. Labor force and unemployment ──────────────────────────────────
+    # ── 6. Labor force and unemployment ──────────────────────────────────
     st.divider()
-    st.markdown(f"### 5. Labor force and unemployment{part}")
+    st.markdown(f"### 6. Labor force and unemployment{part}")
     laus = areas.labor_force(areas.county_rows(reader, "laus", scope), scope)
     if laus.empty:
         st.info("Annual labor force counts are not on file for every county on this page.")
@@ -379,9 +501,9 @@ def render_metro_area(reader, state_fips, state_name, state_names, on_file, slot
                    "Counts are summed across counties; the rate is unemployed divided by labor force from those sums. "
                    "It is not the BLS-published rate for the metropolitan area. " + f"Coverage: {scope.status(state_names)}.")
 
-    # ── 6. Sector jobs ───────────────────────────────────────────────────
+    # ── 7. Sector jobs ───────────────────────────────────────────────────
     st.divider()
-    st.markdown(f"### 6. Sector jobs{part}")
+    st.markdown(f"### 7. Sector jobs{part}")
     sectors = areas.sector_jobs(areas.county_rows(reader, "sector_projections", scope), scope)
     if sectors["reason"]:
         st.info(sectors["reason"])
@@ -422,9 +544,9 @@ def render_metro_area(reader, state_fips, state_name, state_names, on_file, slot
                    "cannot be added, so none is shown. The five sectors are not all jobs. "
                    f"Coverage: {scope.status(state_names)}.")
 
-    # ── 7. Training awards ───────────────────────────────────────────────
+    # ── 8. Training awards ───────────────────────────────────────────────
     st.divider()
-    st.markdown(f"### 7. Training awards{part}")
+    st.markdown(f"### 8. Training awards{part}")
     awards = areas.training_awards(areas.county_rows(reader, "ipeds", scope), scope)
     if awards is None:
         st.info("IPEDS completions are not on file for every state on this page.")
@@ -459,9 +581,9 @@ def render_metro_area(reader, state_fips, state_name, state_names, on_file, slot
                    + " Field groups follow the dashboard's five sectors; all other fields are grouped together. "
                    + f"Coverage: {scope.status(state_names)}.")
 
-    # ── 8. Commuting ─────────────────────────────────────────────────────
+    # ── 9. Commuting ─────────────────────────────────────────────────────
     st.divider()
-    st.markdown(f"### 8. Commuting{part}")
+    st.markdown(f"### 9. Commuting{part}")
     flows = areas.commuting(areas.flow_rows(reader, scope), scope)
     if flows is None:
         st.info("County-to-county commuting flows are not on file for every county on this page.")
@@ -494,18 +616,18 @@ def render_metro_area(reader, state_fips, state_name, state_names, on_file, slot
         st.caption(f"OBSERVED · Census LEHD Origin-Destination Employment Statistics (LODES), {year}. "
                    "Workplace-based job counts by workers' home county. " + f"Coverage: {scope.status(state_names)}.")
 
-    # ── 9. Limits ────────────────────────────────────────────────────────
+    # ── 10. Limits ────────────────────────────────────────────────────────
     st.divider()
-    st.markdown("### 9. What this page cannot show yet")
+    st.markdown("### 10. What this page cannot show yet")
     limits = [
         "**Forecast ranges across state lines.** A range is drawn only when the counties on the page come from "
-        "one state's forecast run. A whole metro that spans two states shows medians only, because the two "
-        "states' simulations are run separately.",
+        "one state's forecast run. A whole metro that spans two states shows a median for the whole area and a "
+        "range for each state's side, because the two states' simulations are run separately.",
         "**Counties in states not on file.** An area that reaches into such a state is partial until that state's "
         "tables are added; it then becomes complete with no change to this page.",
         "**Commuting across state lines.** The stored commuting tables cover workers who live in the workplace's "
         "own state.",
-        "**Sector prediction intervals and complete observed sector baselines**, for the reasons given in section 6.",
+        "**Sector prediction intervals and complete observed sector baselines**, for the reasons given in section 7.",
         "**Kansas-only layers.** The adopted Kansas county release, Kansas regional occupation outlooks and BLS "
         "OEWS area wages are county or OEWS-area products and are not part of this page.",
     ]

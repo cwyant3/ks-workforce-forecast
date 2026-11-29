@@ -717,6 +717,19 @@ def fit_refined_migration_model(acs_df: pd.DataFrame, phi: float = MIGRATION_AR1
     return pd.DataFrame.from_dict(rows, orient="index"), info
 
 
+def statewide_shift_draws(random_seed: int | None, n_counties: int, n_sim: int) -> np.ndarray:
+    """The statewide draw every county of a run shares: one standard normal per simulation.
+
+    A run spawns ``n_counties + 1`` child seeds, one per county in sorted order
+    and a last one for this draw. Because it depends only on the seed and the
+    county count, the draws of a stored run can be recovered without repeating
+    it. That is how two states' sides of a metro area are paired on the same
+    statewide draw (``metro_areas.combine_state_sides``).
+    """
+    child = None if random_seed is None else np.random.SeedSequence(random_seed).spawn(n_counties + 1)[-1]
+    return np.random.default_rng(child).standard_normal(n_sim)
+
+
 def run_all_counties(acs_df: pd.DataFrame,
                      start_year: int = 2026,
                      end_year: int   = 2035,
@@ -773,7 +786,7 @@ def run_all_counties(acs_df: pd.DataFrame,
     # One extra child seed drives the statewide shift every county shares.
     seed_seq = (np.random.SeedSequence(random_seed).spawn(len(counties) + 1)
                 if random_seed is not None else [None] * (len(counties) + 1))
-    common_shock = np.random.default_rng(seed_seq[-1]).standard_normal(n_sim)
+    common_shock = statewide_shift_draws(random_seed, len(counties), n_sim)
     for i, fips in enumerate(sorted(counties)):
         county_rows = acs_df[acs_df["county_fips"] == fips].sort_values("year")
         county_base = baseline_df[baseline_df["county_fips"] == fips].iloc[0]

@@ -7,7 +7,8 @@ import pandas as pd
 import pytest
 
 import metro_areas as m
-from cohort_model import run_all_counties
+import cohort_model
+from cohort_model import run_all_counties, statewide_shift_draws
 from pressure_release import read_active, resolve_output
 from test_migration_model import _state
 
@@ -130,7 +131,7 @@ def test_stored_range_is_narrower_than_added_county_ranges(state):
         assert row.p90 - row.p10 < naive.p90.sum() - naive.p10.sum()
 
 
-def test_range_is_given_only_for_counties_from_one_state_run():
+def test_range_is_given_for_one_state_run_and_for_a_whole_area_across_states():
     on_file = STATES_ON_FILE
     wichita = m.area_scope("48620", "20", on_file)
     band, reason = m.area_range(stored, wichita, "working_age", m.county_rows(stored, "projections", wichita))
@@ -138,7 +139,10 @@ def test_range_is_given_only_for_counties_from_one_state_run():
 
     whole = m.area_scope("28140", "20", on_file)
     band, reason = m.area_range(stored, whole, "working_age", m.county_rows(stored, "projections", whole))
-    assert band is None and "more than one state" in reason
+    assert reason == "" and list(band.columns) == ["year"] + PCTS + ["mean"] and len(band) == 10
+    without = lambda name: pd.DataFrame() if name == m.COMBINED_TABLE else stored(name)
+    band, reason = m.area_range(without, whole, "working_age", m.county_rows(stored, "projections", whole))
+    assert band is None and "No combined range" in reason
 
     side = m.area_scope("28140", "20", on_file, whole_area=False)
     band, reason = m.area_range(stored, side, "working_age", m.county_rows(stored, "projections", side))
@@ -168,3 +172,116 @@ def test_kansas_ranges_rebuild_exactly_from_the_stored_forecast():
         pytest.skip("single-grade enrollment cache is not on this machine")
     rebuilt = build._round_trip(build.build("20"))
     pd.testing.assert_frame_equal(rebuilt, pd.read_parquet(OUTPUTS / "metro_projection_s20.parquet"), check_exact=True)
+
+
+# ── A whole area across states: sides added on a shared statewide draw ────────
+
+def test_statewide_draws_are_recovered_from_the_seed_and_county_count(monkeypatch):
+    draws = statewide_shift_draws(5, 6, 60)
+    assert draws.shape == (60,) and np.array_equal(draws, statewide_shift_draws(5, 6, 60))
+    assert not np.array_equal(draws, statewide_shift_draws(5, 7, 60))
+    assert not np.array_equal(draws, statewide_shift_draws(6, 6, 60))
+    # The run hands every county exactly these draws.
+    seen = []
+    original = cohort_model.CountyCohortModel.project
+
+    def record(self, *args, **kwargs):
+        seen.append(kwargs.get("common_shock"))
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(cohort_model.CountyCohortModel, "project", record)
+    run_all_counties(_state([20000] * 6, np.linspace(-0.01, 0.01, 6)), 2025, 2026, n_sim=60, random_seed=5)
+    assert len(seen) == 6 and all(np.array_equal(shock, draws) for shock in seen)
+
+
+def test_sides_are_added_in_the_order_of_each_states_statewide_draw():
+    rng = np.random.default_rng(3)
+    a, b = rng.standard_normal(4000), rng.standard_normal(4000)   # the two states' own statewide draws
+    width = lambda total: float(np.percentile(total, 90) - np.percentile(total, 10))
+    # Sides driven only by the statewide draw move in lockstep once paired: the widths add.
+    sides = {"20": (1000 + 50 * a)[:, None], "29": (2000 + 100 * b)[:, None]}
+    total = m.combine_state_sides(sides, {"20": a, "29": b})
+    assert total.shape == (4000, 1)
+    assert width(total) == pytest.approx(width(sides["20"]) + width(sides["29"]))
+    assert total.mean() == pytest.approx(sides["20"].mean() + sides["29"].mean())
+    # Sides driven only by their own noise stay unrelated: the range is well short of the added widths.
+    noise = {"20": 1000 + 50 * rng.standard_normal((4000, 1)), "29": 2000 + 100 * rng.standard_normal((4000, 1))}
+    apart = m.combine_state_sides(noise, {"20": a, "29": b})
+    assert width(apart) < 0.8 * (width(noise["20"]) + width(noise["29"]))
+    # A mix sits between unrelated and lockstep.
+    mixed = {"20": sides["20"] + noise["20"], "29": sides["29"] + noise["29"]}
+    both = m.combine_state_sides(mixed, {"20": a, "29": b})
+    unrelated = np.hypot(width(mixed["20"]), width(mixed["29"]))
+    assert unrelated < width(both) < width(mixed["20"]) + width(mixed["29"])
+
+
+def test_combining_refuses_one_state_or_mismatched_draws():
+    side = np.zeros((10, 2))
+    with pytest.raises(ValueError):
+        m.combine_state_sides({"20": side}, {"20": np.zeros(10)})
+    with pytest.raises(ValueError):
+        m.combine_state_sides({"20": side, "29": side}, {"20": np.zeros(10)})
+    with pytest.raises(ValueError):
+        m.combine_state_sides({"20": side, "29": side}, {"20": np.zeros(10), "29": np.zeros(9)})
+    with pytest.raises(ValueError):
+        m.combine_state_sides({"20": side, "29": np.zeros((10, 3))}, {"20": np.zeros(10), "29": np.zeros(10)})
+
+
+def test_cross_state_areas_need_every_member_state_on_file():
+    both = m.cross_state_areas(["20", "29"])
+    assert set(both) == {"28140", "41140", "27900"}
+    assert set(both["28140"]) == {"20", "29"} and len(both["28140"]["20"]) == 5 and len(both["28140"]["29"]) == 9
+    assert m.cross_state_areas(["20"]) == {}
+    assert "36540" not in m.cross_state_areas(STATES_ON_FILE)   # Omaha reaches into Iowa, not on file
+
+
+def test_combined_table_matches_the_county_forecasts_on_file():
+    """Fails after a forecast rerun until scripts/build_metro_ranges.py is run again."""
+    table = stored(m.COMBINED_TABLE)
+    expected = m.cross_state_areas(STATES_ON_FILE)
+    assert set(table.cbsa_code) == set(expected) and (table.aggregate_method == m.COMBINED_METHOD).all()
+    last = table.year.max()
+    for code, sides in expected.items():
+        every = sorted(c for counties in sides.values() for c in counties)
+        for measure, (stem, value) in m.RANGE_MEASURES.items():
+            rows = table[table.cbsa_code.eq(code) & table.measure.eq(measure)].sort_values("year")
+            assert len(rows) == 10 and rows.county_fips5.iloc[0] == ",".join(every)
+            assert rows.state_fips.iloc[0] == ",".join(sorted(sides))
+            assert rows.counties_total.iloc[0] == len(m.members(code)) == len(every)
+            sums, low, high, widths = 0.0, 0.0, 0.0, []
+            for state, counties in sides.items():
+                county = stored(f"{stem}_s{state}.parquet")
+                county = county.assign(fips5=state + county.county_fips.astype(str).str.zfill(3))
+                sums = sums + county[county.fips5.isin(counties)].groupby("year")[value].sum().astype(float)
+                side = stored(f"metro_projection_s{state}.parquet")
+                side = side[side.cbsa_code.eq(code) & side.measure.eq(measure) & side.year.eq(last)].iloc[0]
+                assert side.random_seed == rows.random_seed.iloc[0] and side.base_year == rows.base_year.iloc[0]
+                low, high = low + side.p10, high + side.p90
+                widths.append(side.p90 - side.p10)
+            assert rows.set_index("year").county_median_sum.to_dict() == pytest.approx(sums.to_dict())
+            assert (np.diff(rows[PCTS].to_numpy(), axis=1) >= 0).all()
+            assert (rows.p50 / rows.county_median_sum).between(0.99, 1.01).all()
+            end = rows[rows.year.eq(last)].iloc[0]
+            # Wider than either side alone, narrower than the two side ranges laid end to end.
+            assert max(widths) < end.p90 - end.p10 < sum(widths)
+            assert low < end.p10 and end.p90 < high
+
+
+def test_a_combined_range_built_from_an_earlier_forecast_is_not_shown():
+    scope = m.area_scope("28140", "20", STATES_ON_FILE)
+    proj = m.county_rows(stored, "projections", scope)
+    missouri = proj.fips5.str[:2].eq("29")
+    moved = proj.assign(p50=proj.p50 + missouri * 1.0)   # only one state's forecast changed
+    band, reason = m.area_range(stored, scope, "working_age", moved)
+    assert band is None and "earlier county forecast" in reason
+
+
+def test_combined_ranges_rebuild_exactly_from_the_stored_forecasts():
+    """Re-runs the Kansas and Missouri simulations; needs the enrollment caches, which are not tracked."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import build_metro_ranges as build
+    needed = ["ksde_grades.parquet", "ccd_grades_s29_novirtual_panel.parquet"]
+    if not all((build.GRADE_CACHE / name).exists() for name in needed):
+        pytest.skip("single-grade enrollment caches are not on this machine")
+    rebuilt = build._round_trip(build.build_combined())
+    pd.testing.assert_frame_equal(rebuilt, pd.read_parquet(OUTPUTS / m.COMBINED_TABLE), check_exact=True)

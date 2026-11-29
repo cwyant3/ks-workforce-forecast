@@ -55,10 +55,12 @@ Rules that apply to every row:
 
 ## What the page cannot show yet
 
-1. **One range for a whole metro that spans two states.** Kansas City,
-   St. Joseph and Joplin shown whole get a median for the whole area and a
-   range for each state's side, not one combined range. See "Still open" under
-   "Forecast ranges".
+1. **A shock that belongs to the metro area itself.** Each state is forecast
+   in its own run. The range for a whole area across states links the states
+   only through a shared statewide migration draw. The model has no draw that
+   moves both sides of one metro area together apart from that, so the range
+   may be too narrow if the two sides rise and fall together. See "Whole areas
+   across states" under "Forecast ranges".
 2. **Counties in states not on file.** St. Louis and Cape Girardeau (Illinois),
    Omaha (Iowa), Sioux City (Iowa, South Dakota) and Fort Smith (Arkansas) are
    partial.
@@ -82,9 +84,10 @@ Rules that apply to every row:
 **What is shown.** When the counties on the page are all in one state, the
 working-age and participating-residents charts show the median of the area's
 simulations and a shaded 80% model range (10th to 90th percentile). That
-covers metros inside one state, the in-state counties of a partial metro, and
-one state's side of a cross-state metro. Otherwise the line is the sum of
-county medians and no range is drawn.
+covers metros inside one state, the in-state counties of a partial metro, one
+state's side of a cross-state metro and, since 2026-11-29, a whole metro
+across states (see "Whole areas across states" below). Otherwise the line is
+the sum of county medians and no range is drawn.
 
 **Why county ranges are not added.** County percentiles other than the median
 do not add. On the tables at commit `4ad9b90` (2026-11-18), adding county 10th
@@ -132,17 +135,65 @@ simulation median, and say so.
 reproduced exactly, and changes no Kansas figure.
 
 **Each state's side on a whole cross-state page (2026-11-28).** A whole metro
-that spans two states shows the area median, then each state's side with its
-own stored range: a table column and one chart per side. This needs no
-assumption about how the two states move together. Chris chose to show the
-sides separately first and leave a combined range for later.
+that spans two states shows each state's side with its own stored range: a
+table column and one chart per side. This needs no assumption about how the
+two states move together.
 
-**Still open: whole metros across two states.** Each state's run draws its own
-statewide migration shift, so Kansas and Missouri simulations are independent
-as run. Adding the two sides needs a decision: treat the two states' shifts as
-independent, which narrows the range if the sides in fact move together, or
-model a shared metro shift, which changes the model. Until then a whole
-cross-state metro shows medians only.
+**Whole areas across states (built 2026-11-29).** Kansas City, St. Joseph and
+Joplin shown whole now get one range for the whole area, above the state
+sides. Chris chose the assumption after comparing three candidates: "Yes,
+shared shift".
+
+*The assumption.* Each state's run has one statewide migration draw per
+simulation that every county in the state shares; everything else in a
+simulation (lasting county differences, year-to-year noise) is county-level.
+The two states are treated as sharing the statewide draw: a decade of higher
+or lower migration than usual in Kansas is one in Missouri too. County-level
+variation stays unrelated across the state line.
+
+*The arithmetic.* `metro_areas.combine_state_sides` puts each state's side of
+the area in the order of that state's own statewide draw and adds the sides in
+that order, so the simulation with the r-th lowest draw in Kansas meets the
+r-th lowest in Missouri. No state's forecast, county table or side range
+changes. The statewide draws are recovered from the seed and county count by
+`cohort_model.statewide_shift_draws`, which `run_all_counties` itself now
+calls; all five states' county tables still reproduce value for value.
+
+*The candidates compared (working-age residents, 2035, 80% range).*
+
+| Kansas City | Range | Half-width |
+|---|---|---|
+| States unrelated | 1,321,918 to 1,410,755 | 3.3% |
+| Shared statewide draw (used) | 1,318,314 to 1,415,564 | 3.6% |
+| Side ranges added end to end | 1,303,625 to 1,427,764 | 4.5% |
+
+For St. Joseph the three half-widths are 5.6%, 5.6% and 6.0%; for Joplin
+5.0%, 5.1% and 5.5%. The first two are close because the statewide draw is a
+small part of each side's spread: about 42% of the variance of Kansas City's
+Kansas side and about 9% of its Missouri side. Sharing it gives the two sides
+a correlation of about 0.20. Adding the side ranges end to end treats every
+source of variation as moving in lockstep and is an upper bound, not a model.
+
+*Why the stored draws are not simply added.* Both states use the same seed,
+and a run gives its n-th county (in sorted order) the n-th child seed, so the
+n-th county of Kansas and the n-th county of Missouri share random numbers.
+Adding simulation i of one state to simulation i of the other would carry
+that accident. For these three areas its effect is small (side correlation
+about -0.02 to 0.04), and the ordering above removes it.
+
+*What it does not cover.* A shock to the metro area itself, shared by both
+sides and by neither state as a whole, is not in the model. Adding one would
+change the forecast and is a separate decision. The shared-draw range comes
+from one pairing of 2,000 simulations.
+
+*Output and guard.* `data/outputs/metro_projection_combined.parquet`: one row
+per area, measure and year, with the same columns as the state tables,
+`state_fips` listing the states and `aggregate_method` of
+`shared_statewide_shift`. The build writes it whenever a listed state belongs
+to an area whose member states are all on file, re-running the other states
+of those areas in memory. An area is left out when its states' runs differ in
+seed, base year or years. The same staleness guard applies: a rerun of either
+state's forecast hides the combined range until the build is run again.
 
 ## Where the change is (built 2026-11-28)
 

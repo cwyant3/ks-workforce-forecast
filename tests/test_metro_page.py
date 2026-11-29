@@ -108,17 +108,20 @@ def range_lines(at):
     return [x.value for x in at.markdown if "80% model range:**" in x.value]
 
 
-def test_range_is_drawn_for_one_state_and_withheld_across_two():
+def test_range_is_drawn_for_one_state_and_for_a_whole_area_across_two():
     at = open_state("Kansas")
     widget(at, "selectbox", "Metro area").set_value("48620").run()
     assert len(range_lines(at)) == 2  # working-age and participating residents
     assert any("80% model range" in c.value for c in at.caption)
+    assert not any("share one statewide migration draw" in c.value for c in at.caption)
     widget(at, "selectbox", "Metro area").set_value("28140").run()
-    assert not range_lines(at)
-    assert any("more than one state" in c.value and "Each state's side is shown below" in c.value
-               for c in at.caption)
+    whole = range_lines(at)
+    assert len(whole) == 2
+    stated = [c.value for c in at.caption if "Kansas and Missouri share one statewide migration draw" in c.value]
+    assert len(stated) == 2 and all("Each state's side is shown below" in c for c in stated)
     widget(at, "toggle", "Kansas counties only").set_value(True).run()
-    assert not at.exception and len(range_lines(at)) == 2
+    assert not at.exception and len(range_lines(at)) == 2 and range_lines(at) != whole
+    assert not any("share one statewide migration draw" in c.value for c in at.caption)
 
 
 def test_partial_area_shows_a_range_for_the_counties_on_the_page():
@@ -181,7 +184,14 @@ def test_whole_cross_state_metro_shows_each_side_with_its_own_range():
         for text, median in zip(table[column], table[column.split()[0]]):
             low, high = (float(x.replace(",", "")) for x in text.split(" to "))
             assert low < median < high
-    assert not range_lines(at)  # still no range for the whole area
+    # The whole area has its own range: wider than either side, narrower than the two side ranges added.
+    for line, table in zip(range_lines(at), sides):
+        low, high = (float(x.replace(",", "")) for x in line.split(":** ")[1].split(" to "))
+        column = next(c for c in table.columns if c.endswith("80% range"))
+        bounds = [[float(x.replace(",", "")) for x in text.split(" to ")] for text in table[column]]
+        widths = [b - a for a, b in bounds]
+        assert max(widths) < high - low < sum(widths)
+        assert sum(a for a, _ in bounds) < low and high < sum(b for _, b in bounds)
 
 
 def test_change_section_compares_counties_and_groups():

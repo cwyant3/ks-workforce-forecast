@@ -450,13 +450,19 @@ def side_ranges(reader, scope: AreaScope, measure: str, county_table: pd.DataFra
 # ── Ranges from simulations ──────────────────────────────────────────────────
 # A group of counties in ONE state gets a correct range by adding the counties'
 # simulated paths draw by draw: every county in a state run shares the statewide
-# migration draw, so the sum carries the modelled correlation. Counties from two
-# state runs are never added this way; their statewide draws are independent as
-# simulated, and whether they should be is an open modelling decision.
+# migration draw, so the sum carries the modelled correlation.
+#
+# A whole area that spans two or more state runs is added on a SHARED statewide
+# draw (Chris, 2026-11-29: "Yes, shared shift"): each state's side is ordered by
+# that state's own statewide draw and the sides are added in that order, so a
+# decade of high migration in one state meets one in the other. County-level
+# variation stays unrelated across the state line. No state's forecast changes.
 
 RANGE_PERCENTILES = (5, 10, 25, 50, 75, 90, 95)
 RANGE_MEASURES = {"working_age": ("projections", "p50"), "participating": ("projections_effective", "eff_p50")}
 RANGE_METHOD = "percentile_of_aggregate_simulations"
+COMBINED_TABLE = "metro_projection_combined.parquet"
+COMBINED_METHOD = "shared_statewide_shift"
 
 
 def state_area_groups(state_fips) -> dict[str, tuple[str, ...]]:
@@ -467,19 +473,31 @@ def state_area_groups(state_fips) -> dict[str, tuple[str, ...]]:
     return {code: tuple(sorted(group.county_fips5)) for code, group in rows.groupby("cbsa_code")}
 
 
-def simulate_area_percentiles(county_sims: dict, counties, years, weights=None) -> pd.DataFrame:
-    """Percentiles by year of the summed (optionally weighted) county simulations.
+def cross_state_areas(states_on_file) -> dict[str, dict[str, tuple[str, ...]]]:
+    """CBSA code -> {state: member counties} for metro areas spanning states that are all on file."""
+    on_file = {str(s).zfill(2) for s in states_on_file}
+    table = delineation()
+    out = {}
+    for code, group in table[table.area_type.eq(METRO)].groupby("cbsa_code"):
+        states = sorted(set(group.state_fips))
+        if len(states) > 1 and set(states) <= on_file:
+            out[code] = {s: tuple(sorted(group.county_fips5[group.state_fips.eq(s)])) for s in states}
+    return out
 
-    ``county_sims`` maps five-digit county FIPS to an array (n_sim, n_years).
-    Every listed county must be present and from the same run.
-    """
-    import numpy as np
+
+def area_simulations(county_sims: dict, counties, weights=None):
+    """The summed (optionally weighted) simulations of counties from ONE run: array (n_sim, n_years)."""
     missing = [c for c in counties if c not in county_sims]
     if missing:
         raise KeyError(f"No simulations for counties: {missing}")
     if weights is not None and any(pd.isna(weights.get(c)) for c in counties):
         raise ValueError("A county has no weight; a weighted area range cannot be built")
-    total = sum(county_sims[c] * (1.0 if weights is None else float(weights[c])) for c in counties)
+    return sum(county_sims[c] * (1.0 if weights is None else float(weights[c])) for c in counties)
+
+
+def percentile_table(total, years) -> pd.DataFrame:
+    """Percentiles and mean by year of simulated totals, array (n_sim, n_years)."""
+    import numpy as np
     if total.shape[1] != len(years):
         raise ValueError("Simulation years do not match the forecast years")
     out = pd.DataFrame({"year": list(years)})
@@ -489,20 +507,61 @@ def simulate_area_percentiles(county_sims: dict, counties, years, weights=None) 
     return out
 
 
+def simulate_area_percentiles(county_sims: dict, counties, years, weights=None) -> pd.DataFrame:
+    """Percentiles by year of the summed (optionally weighted) county simulations.
+
+    ``county_sims`` maps five-digit county FIPS to an array (n_sim, n_years).
+    Every listed county must be present and from the same run.
+    """
+    return percentile_table(area_simulations(county_sims, counties, weights), years)
+
+
+def combine_state_sides(sides: dict, statewide_draws: dict):
+    """Add each state's side of an area on a shared statewide draw: array (n_sim, n_years).
+
+    ``sides`` maps state -> that state's summed simulations for the area;
+    ``statewide_draws`` maps state -> the run's statewide draw, one per
+    simulation. Each side is put in the order of its own state's draw and the
+    sides are added in that order, so the simulation with the r-th lowest
+    statewide draw in one state meets the r-th lowest in the others. Everything
+    else in a simulation (county differences, year-to-year noise) stays with its
+    own draw and is unrelated across states.
+    """
+    import numpy as np
+    if len(sides) < 2 or set(sides) != set(statewide_draws):
+        raise ValueError("Combining needs two or more states, each with its statewide draws")
+    shapes = {np.asarray(v).shape for v in sides.values()}
+    if len(shapes) != 1:
+        raise ValueError("The states' simulations differ in number or years")
+    total = None
+    for state in sorted(sides):
+        draws = np.asarray(statewide_draws[state], dtype=float)
+        side = np.asarray(sides[state], dtype=float)
+        if draws.shape != (side.shape[0],):
+            raise ValueError(f"State {state}: one statewide draw is needed per simulation")
+        ordered = side[np.argsort(draws, kind="stable")]
+        total = ordered if total is None else total + ordered
+    return total
+
+
 def area_range(reader, scope: AreaScope, measure: str, county_table: pd.DataFrame):
     """(range table, "") for the counties on the page, or (None, reason).
 
-    A range is returned only when the page's counties are all in one state, the
-    stored row covers exactly those counties, and its recorded sum of county
-    medians equals the sum from the county table now on file. The last check
-    means a range built from an earlier forecast is never drawn over a newer one.
+    One state's counties use that state's stored table. A whole area across
+    states uses the combined table, built on a shared statewide draw. Either
+    way the stored row must cover exactly the page's counties and its recorded
+    sum of county medians must equal the sum from the county table now on file,
+    so a range built from an earlier forecast is never drawn over a newer one.
     """
     value = RANGE_MEASURES[measure][1]
     if scope.cross_state:
-        return None, "The counties come from more than one state's forecast run."
-    table = reader(f"metro_projection_s{scope.states[0]}.parquet")
-    if table is None or table.empty:
-        return None, "No simulated range is on file for this state."
+        table = reader(COMBINED_TABLE)
+        if table is None or table.empty:
+            return None, "No combined range is on file for areas that cross a state line."
+    else:
+        table = reader(f"metro_projection_s{scope.states[0]}.parquet")
+        if table is None or table.empty:
+            return None, "No simulated range is on file for this state."
     rows = table[table.cbsa_code.eq(scope.cbsa_code) & table.measure.eq(measure)].sort_values("year")
     if rows.empty or rows.county_fips5.iloc[0] != ",".join(sorted(scope.included)):
         return None, "No simulated range is on file for exactly these counties."

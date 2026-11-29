@@ -19,7 +19,7 @@ import metro_areas as areas
 # left the page calling a function the cached copy did not have. Reload the
 # root module whenever it lacks what this page uses.
 REQUIRED_FROM_ROOT = ("area_scope", "county_rows", "working_age_forecast", "area_range", "RANGE_MEASURES",
-                      "county_change", "group_change", "side_ranges")
+                      "county_change", "group_change", "side_ranges", "combine_state_sides", "COMBINED_TABLE")
 if not all(hasattr(areas, name) for name in REQUIRED_FROM_ROOT):
     areas = importlib.reload(areas)
 
@@ -171,23 +171,13 @@ def _forecast_block(result, base, scope, state_names, key, label, color, base_la
 
     With ``band`` (the area's simulated percentiles) the line is the median of
     the area's simulations and the 80% range is shaded. Without it the line is
-    the sum of county medians and no range is drawn for the whole page;
-    ``side_bands`` then gives each state's side its own range.
+    the sum of county medians and no range is drawn for the whole page. On a
+    page that spans states, the state split follows, and ``side_bands`` gives
+    each state's side its own range.
     """
     side_bands = side_bands or {}
     years = result["years"]
     split = result["by_state"]
-    if band is not None and result["combinable"]:
-        first, last = int(band.year.iloc[0]), int(band.year.iloc[-1])
-        start, end = float(band.p50.iloc[0]), float(band.p50.iloc[-1])
-        cards = [(base_label, _n(base)), (f"{first} median", _n(start)), (f"{last} median", _n(end)),
-                 (f"Change, {first} to {last}", _signed(_change(start, end)))]
-        for col, (title, value) in zip(metric_columns(len(cards), key + "-cards"), cards):
-            col.metric(title, value)
-        # Plain text, not a metric card: a card truncates the pair of numbers on a narrow screen.
-        st.markdown(f"**{last} 80% model range:** {band.p10.iloc[-1]:,.0f} to {band.p90.iloc[-1]:,.0f}")
-        _banded(band, label, f"{label}, {first}-{last}: median and 80% range of the area's simulations", key)
-        return
     if not result["combinable"]:
         st.warning(result["reason"] + " No area total is shown.")
         if not split.empty:
@@ -196,13 +186,19 @@ def _forecast_block(result, base, scope, state_names, key, label, color, base_la
                       f"{label}: {state_names.get(state, state)} counties, sum of county medians",
                       f"{key}_{state}", label)
         return
-    first, last = int(years.year.iloc[0]), int(years.year.iloc[-1])
-    start, end = float(years.value.iloc[0]), float(years.value.iloc[-1])
+    source = band.rename(columns={"p50": "value"}) if band is not None else years
+    first, last = int(source.year.iloc[0]), int(source.year.iloc[-1])
+    start, end = float(source.value.iloc[0]), float(source.value.iloc[-1])
     cards = [(base_label, _n(base)), (f"{first} median", _n(start)), (f"{last} median", _n(end)),
              (f"Change, {first} to {last}", _signed(_change(start, end)))]
     for col, (title, value) in zip(metric_columns(len(cards), key + "-cards"), cards):
         col.metric(title, value)
-    _line(years, {"value": (label, color)}, f"{label}, {first}-{last}: sum of county median forecasts", key, label)
+    if band is not None:
+        # Plain text, not a metric card: a card truncates the pair of numbers on a narrow screen.
+        st.markdown(f"**{last} 80% model range:** {band.p10.iloc[-1]:,.0f} to {band.p90.iloc[-1]:,.0f}")
+        _banded(band, label, f"{label}, {first}-{last}: median and 80% range of the area's simulations", key)
+    else:
+        _line(years, {"value": (label, color)}, f"{label}, {first}-{last}: sum of county median forecasts", key, label)
     states = [c for c in split.columns if c != "year"]
     if len(states) > 1:
         ends = split.set_index("year")
@@ -229,6 +225,15 @@ def _forecast_block(result, base, scope, state_names, key, label, color, base_la
             with column:
                 _banded(side_bands[state], label,
                         f"{state_names.get(state, state)} counties: median and 80% range", f"{key}_side_{state}")
+
+
+def _shared_shift_note(scope, state_names):
+    """How the range of a whole area across states is built, in one sentence for a caption."""
+    names = [state_names.get(s, s) for s in scope.states]
+    listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    return (f"Each state's counties are simulated in that state's own run. To add the sides, the range assumes "
+            f"{listed} share one statewide migration draw (a decade of higher or lower migration than usual is "
+            f"shared), while county-level variation is unrelated across the state line.")
 
 
 def county_names(counties, cross_state):
@@ -412,7 +417,13 @@ def render_metro_area(reader, state_fips, state_name, state_names, on_file, slot
     sides = areas.side_ranges(reader, scope, "working_age", proj)
     hint = (" Each state's side is shown below with its own range, because the counties of one state share "
             "a forecast run." if sides else "")
-    if band is not None:
+    shared = _shared_shift_note(scope, state_names)
+    if band is not None and scope.cross_state:
+        st.caption("MODEL · Cohort-component forecast. The line is the median of the simulations for the whole area; "
+                   "the shaded band is the 80% model range (10th to 90th percentile). " + shared
+                   + " The tables above add county medians, which can differ slightly from this median."
+                   + (" Each state's side is shown below with its own range." if sides else ""))
+    elif band is not None:
         st.caption("MODEL · Cohort-component forecast. The line is the median of the simulations for these counties, "
                    "added draw by draw; the shaded band is the 80% model range (10th to 90th percentile). "
                    "The tables above add county medians, which can differ slightly from this median.")
@@ -456,7 +467,12 @@ def render_metro_area(reader, state_fips, state_name, state_names, on_file, slot
         st.info("An observed participation count is not available for every county on this page.")
     part_band, _ = areas.area_range(reader, scope, "participating", effective)
     part_sides = areas.side_ranges(reader, scope, "participating", effective)
-    if part_band is not None:
+    if part_band is not None and scope.cross_state:
+        st.caption("MODEL · Each county's simulated working-age path multiplied by that county's fixed participation "
+                   "share, then added for the whole area. Line: median; shaded band: 80% model range. " + shared
+                   + " Participation is held constant, so the range reflects population uncertainty only."
+                   + (" Each state's side is shown below with its own range." if part_sides else ""))
+    elif part_band is not None:
         st.caption("MODEL · Each county's simulated working-age path multiplied by that county's fixed participation "
                    "share, then added draw by draw. Line: median; shaded band: 80% model range. Participation is "
                    "held constant, so the range reflects population uncertainty only.")
@@ -620,9 +636,10 @@ def render_metro_area(reader, state_fips, state_name, state_names, on_file, slot
     st.divider()
     st.markdown("### 10. What this page cannot show yet")
     limits = [
-        "**Forecast ranges across state lines.** A range is drawn only when the counties on the page come from "
-        "one state's forecast run. A whole metro that spans two states shows a median for the whole area and a "
-        "range for each state's side, because the two states' simulations are run separately.",
+        "**A shock that belongs to the metro area itself.** Each state's forecast is run separately. The range "
+        "for a whole area that spans states assumes the states share one statewide migration draw; county-level "
+        "variation is unrelated across the state line. The model has no draw that moves both sides of one metro "
+        "area together apart from that, so the range may be too narrow if the two sides rise and fall together.",
         "**Counties in states not on file.** An area that reaches into such a state is partial until that state's "
         "tables are added; it then becomes complete with no change to this page.",
         "**Commuting across state lines.** The stored commuting tables cover workers who live in the workplace's "

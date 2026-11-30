@@ -66,8 +66,11 @@ STATE_FIPS: dict[str, str] = {
 FIPS_STATE = {v: k for k, v in STATE_FIPS.items()}
 
 # ── Page config (static — must be first Streamlit call) ─────────────────────
+# The dashboard's name (Chris, 2026-11-28). Titles show it with the state after it.
+DASHBOARD_NAME = "WSU Tech Strategic Workforce Partnership Dashboard"
+
 st.set_page_config(
-    page_title="WSU Tech Strategic Workforce Partnership Dashboard",
+    page_title=DASHBOARD_NAME,
     page_icon="📊",
     layout="wide",
     initial_sidebar_state="auto",
@@ -804,7 +807,7 @@ def build_narrative_handoff(
         if sector_rows else ""
     )
 
-    return f"""# {selected_state} Workforce Dashboard - Presentation Handoff
+    return f"""# {DASHBOARD_NAME} · {selected_state} - Presentation Handoff
 
 Forecast window: {base_year}-{end_year}
 
@@ -888,7 +891,7 @@ def build_methodology_handoff(
         ],
     ]
 
-    return f"""# {selected_state} Workforce Dashboard - Methodology Handoff
+    return f"""# {DASHBOARD_NAME} · {selected_state} - Methodology Handoff
 
 Forecast window: {base_year}-{end_year}
 
@@ -1155,7 +1158,7 @@ def main():
     if not data_exists(state_fips):
         st.markdown(f"""
         <div class="main-header">
-            <h1>{selected_state} Workforce Dashboard</h1>
+            <h1>{DASHBOARD_NAME} · {selected_state}</h1>
             <p>Cohort-component model &nbsp;·&nbsp; ACS 5-Year Estimates &nbsp;·&nbsp;
                2,000 Monte Carlo simulations per county</p>
         </div>""", unsafe_allow_html=True)
@@ -1275,7 +1278,7 @@ def main():
     # ── Header ────────────────────────────────────────────────────────────
     st.markdown(f"""
     <div class="main-header">
-        <h1>{selected_state} Workforce Dashboard &nbsp; {start_year}–{end_year}</h1>
+        <h1>{DASHBOARD_NAME} · {selected_state} &nbsp; {start_year}–{end_year}</h1>
         <p>Population &rarr; Available Workforce &rarr; Demand Pressure &rarr;
            Sector Exposure &rarr; Local Action &nbsp;·&nbsp;
            ACS 5-Year Estimates ({2009 if refined_migration(proj) else 2015}–2024) &nbsp;·&nbsp; {n_counties} counties</p>

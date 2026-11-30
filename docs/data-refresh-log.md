@@ -2613,3 +2613,11 @@ Decisions: Chris, in session on 2026-11-30: "Keep one county (Recommended)" for 
 Changed: the county selector is keyed per state and remembers the last county shown, so entering Full Explorer no longer replaces the chosen county with the largest one (commit e4f29d5, tests/test_county_selection.py, five cases of which four fail on the previous code). Browser tab title, README and build-document headings and the refresh driver's description and banner now read "WSU Tech Strategic Workforce Partnership Dashboard" (commit 913c4b4). Repository name and hosted address unchanged.
 Checked: 362 tests pass and 3 skip in a worktree without the local-only caches. No data, model or release change.
 Pending: Chris's approval to publish; hosted check afterwards.
+
+## [2026-11-30] verification | One-county selection and visible rename confirmed on the hosted app
+Decision: Chris, in session on 2026-11-30: "Publish both". Commit 73e9e9e fast-forwarded to feat/cognitive-layer, main and master; he then redeployed the hosted app. Hosted read afterwards: the browser tab title is "WSU Tech Strategic Workforce Partnership Dashboard"; with Greeley County chosen in Workforce Outlook, entering Full Explorer keeps Greeley County. Not repeated on the hosted app: the other two modes, the metro area round trip, a second state, phone widths. Those cases are covered by tests/test_county_selection.py locally.
+
+## [2026-11-30] dashboard | Four in-app titles carry the new name (not published)
+Decision: Chris, in session on 2026-11-30: "Yes, rename them". The Full Explorer heading, the no-data heading and the two handoff downloads were built as "{State} Workforce Dashboard" and were missed by the first rename. They now read "WSU Tech Strategic Workforce Partnership Dashboard · {State}", from one constant, DASHBOARD_NAME, that the browser tab title also uses. tests/test_dashboard_name.py checks the source and the rendered Full Explorer heading.
+Checked: 364 tests pass and 3 skip in a worktree without the local-only caches. No data, model or release change.
+Pending: Chris's approval to publish; hosted check afterwards.

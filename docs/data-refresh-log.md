@@ -2604,3 +2604,12 @@ Checked: every panel forecast row now equals the p50 in projections_s20.parquet 
 Also on 2026-11-30: 18 untracked June 2026 benchmark tables for Alabama, Hawaii and Minnesota were moved from data/outputs to data/outputs_parked/2026-06-partial-states/ (ignored by git). They made 25 metro tests fail on this machine only, because the tests and the app treat any projections_s*.parquet as a state on file. Nothing was deleted.
 Closes: decision 4 of the 2026-11-18 neighbour-state entry (the panel disagreeing with Missouri's own page).
 Pending: hosted verification after publication.
+
+## [2026-11-30] verification | Release 20261130T222240_ccacf6e7 confirmed on the hosted app
+Commit 06a8189 on feat/cognitive-layer, main and master. Hosted app read about 25 minutes after the push, Workforce Outlook, Johnson County, "Kansas City metro, both states": metro working-age residents 2026 to 2035 read 1,345,069 -> 1,364,847 (+1.5%), Kansas counties +2.4%, Missouri counties +0.8%. That matches the release (555,864 + 789,204 and 569,090 + 795,758) and the metro area page's +1.5%. Before the push the hosted metro area page for Kansas City showed the whole-area 2035 range 1,318,314 to 1,415,564, as documented in docs/metro-areas.md. Not checked on the hosted app: phone widths, the other four cross-state or Kansas City member counties, CSV download.
+
+## [2026-11-30] dashboard | One county across modes; visible name changed (branch fix/county-selection-and-name, not published)
+Decisions: Chris, in session on 2026-11-30: "Keep one county (Recommended)" for review finding U01, and "Rename visible text (Recommended)" for the name he gave on 2026-11-28.
+Changed: the county selector is keyed per state and remembers the last county shown, so entering Full Explorer no longer replaces the chosen county with the largest one (commit e4f29d5, tests/test_county_selection.py, five cases of which four fail on the previous code). Browser tab title, README and build-document headings and the refresh driver's description and banner now read "WSU Tech Strategic Workforce Partnership Dashboard" (commit 913c4b4). Repository name and hosted address unchanged.
+Checked: 362 tests pass and 3 skip in a worktree without the local-only caches. No data, model or release change.
+Pending: Chris's approval to publish; hosted check afterwards.

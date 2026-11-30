@@ -1,4 +1,6 @@
-# KS Workforce Forecast Dashboard — Build & Iteration Writeup
+# WSU Tech Strategic Workforce Partnership Dashboard — Build & Iteration Writeup
+
+*Formerly the KS Workforce Forecast Dashboard; renamed 2026-11-28.*
 
 *How the dashboard was built, and how it is refined through AI-assisted,
 prompt-driven iteration.*

@@ -67,7 +67,7 @@ FIPS_STATE = {v: k for k, v in STATE_FIPS.items()}
 
 # ── Page config (static — must be first Streamlit call) ─────────────────────
 st.set_page_config(
-    page_title="Workforce Funnel Dashboard",
+    page_title="WSU Tech Strategic Workforce Partnership Dashboard",
     page_icon="📊",
     layout="wide",
     initial_sidebar_state="auto",

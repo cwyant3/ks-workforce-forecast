@@ -1,6 +1,7 @@
 """
 refresh_dashboard.py
-Monthly refresh driver for the KS Workforce Dashboard.
+Monthly refresh driver for the WSU Tech Strategic Workforce Partnership Dashboard
+(formerly the KS Workforce Dashboard).
 
 Why this exists
 ---------------
@@ -638,7 +639,7 @@ def resolve_states(spec: str) -> list[str]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="KS Workforce Dashboard refresh driver")
+    parser = argparse.ArgumentParser(description="WSU Tech Strategic Workforce Partnership Dashboard refresh driver")
     parser.add_argument("--state", default="20", help="State FIPS (default 20 = Kansas)")
     parser.add_argument("--states", default=None,
                         help="Comma-separated FIPS list, or 'bloc' for every deployed "
@@ -710,7 +711,7 @@ def main() -> int:
         scope = "full refresh"
 
     print("=" * 60)
-    print(f"  KS Workforce Dashboard refresh — {scope}")
+    print(f"  WSU Tech Strategic Workforce Partnership Dashboard refresh — {scope}")
     print(f"  States: {', '.join(states)}")
     print("=" * 60)
 

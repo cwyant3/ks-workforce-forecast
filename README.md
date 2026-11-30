@@ -1,4 +1,7 @@
-# KS Workforce Forecast Dashboard
+# WSU Tech Strategic Workforce Partnership Dashboard
+
+Formerly the KS Workforce Forecast Dashboard. Renamed on 2026-11-28; the
+repository name and the hosted address are unchanged so existing links work.
 
 A Streamlit + Plotly application that forecasts **workforce supply and demand**
 for any U.S. state, county by county, and frames it for workforce-development

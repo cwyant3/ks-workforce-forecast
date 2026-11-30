@@ -1209,16 +1209,32 @@ def main():
         if _ss0 is not None and not _ss0.empty and "base_year" in _ss0.columns:
             sec_base_year = int(_ss0["base_year"].iloc[0])
 
-    # Default county = largest workforce
-    default_county = (
-        executive_county_default(summary, selected_state)
-        if view_mode in ("Workforce Outlook", "County Brief", "Executive Narrative")
-        else summary.loc[summary["workforce_base"].idxmax(), "county_name"]
-    )
-    default_idx_c  = counties.index(default_county) if default_county in counties else 0
+    # One county carries across all four modes (Chris, 2026-11-30). The mode's
+    # own default (the executive county, or the largest workforce in Full
+    # Explorer) applies only until a county has been shown for this state;
+    # after that the last county shown is kept, including through a visit to
+    # a metro area page or another state.
+    #
+    # The selector is keyed so its identity does not depend on the default:
+    # an unkeyed selectbox is rebuilt whenever its index argument changes,
+    # which is what reset the county on entering Full Explorer. Streamlit
+    # drops a keyed widget's value while the widget is not drawn, so the last
+    # county is also kept in a plain session entry and restored from it.
+    county_by_state = st.session_state.setdefault("county_by_state", {})
+    county_key = f"county_select_s{state_fips}"
+    if st.session_state.get(county_key) not in counties:
+        default_county = county_by_state.get(state_fips)
+        if default_county not in counties:
+            default_county = (
+                executive_county_default(summary, selected_state)
+                if view_mode in ("Workforce Outlook", "County Brief", "Executive Narrative")
+                else summary.loc[summary["workforce_base"].idxmax(), "county_name"]
+            )
+        st.session_state[county_key] = default_county if default_county in counties else counties[0]
 
     with county_selector_placeholder:
-        selected_county = st.selectbox("County", counties, index=default_idx_c)
+        selected_county = st.selectbox("County", counties, key=county_key)
+    county_by_state[state_fips] = selected_county
 
     if view_mode == "Workforce Outlook" and state_fips == "20" and ACTIVE_RELEASE:
         from dashboard.workforce_outlook import render_outlook

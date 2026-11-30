@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "release_id": "20261117T221214_8929b5f9",
-  "created_utc": "2026-11-17T22:12:15.470784+00:00",
+  "release_id": "20261130T222240_ccacf6e7",
+  "created_utc": "2026-11-30T22:22:41.268422+00:00",
   "scope": {
     "state": "20",
     "pilot_counties": [
@@ -471,7 +471,7 @@
     "population_forecast": "projections_s20.parquet sha256 d6ec916ffa97ac7955181b522202e70f40406ff801bebdf6ef709ae93135b2f9",
     "geography_crosswalk_version": "2026-11-12",
     "regional_context": "KDOL projection regions 2022-2032 (all seven); OEWS May2025 areas in this release: Joplin, MO-KS; Kansas City, MO-KS; Kansas nonmetropolitan area; Lawrence, KS; Manhattan, KS; St. Joseph, MO-KS; Topeka, KS; Wichita, KS",
-    "sector_correction": "reviewed rebuild",
+    "sector_correction": "retained from adopted release",
     "composite_score": "not calculated"
   },
   "files": {
@@ -935,7 +935,7 @@
       ]
     },
     "pressure_kc_metro.parquet": {
-      "sha256": "39e6a059891e963a3964f095bfef96da2c28e42a4b167961b5fee4f97a3639e3",
+      "sha256": "45557ce865f7be219c29a23c31b62255e2158b9a757fb1f6521ca038f72c86a0",
       "rows": 2338,
       "columns": [
         "source_id",
@@ -1676,5 +1676,5 @@
       }
     }
   ],
-  "previous_release_id": "20261112T193557_923d1ce9"
+  "previous_release_id": "20261117T221214_8929b5f9"
 }

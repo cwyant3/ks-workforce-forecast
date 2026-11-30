@@ -2519,3 +2519,88 @@ Known at publication, and accepted:
 - No independent review. This work was checked by the session that did it (reproduction, tests, validator, headless render) and by nobody else. That same session found the district-break errors above after its first commit; Chris's instruction on seeing them, typed in the session: "Fix the three county errors and then push to main and master".
 - Missouri's ranges got worse on the main backtest. From the 2015-2019 ACS to the 2020-2024 ACS the 80% range held 59.1% of counties before and 54.8% after, against 80% intended. Missouri's county ranges should not be read as 80% ranges.
 - The Kansas City metro panel disagrees with Missouri's own page. The adopted Kansas release 20261117T221214_8929b5f9 still holds the 2026-11-17 Missouri forecast for the Missouri counties in that panel; Missouri's page now shows the revised forecast. They will differ until a new Kansas release is built.
+
+## [2026-11-25] KDOL labor force | blocked
+Vintage before: monthly through 2026-07 (labforce__99999999.xlsx, downloaded 2026-09-15 13:17);
+                kdol_labforce_county_recent_s20.parquet window 2024-08..2026-07, 105 counties,
+                24 months, 2,520 rows (max of Periodyear*100+month = 202607)
+Vintage after:  unchanged — monthly through 2026-07
+Checked:        `refresh_dashboard.py --sources none --dry-run` reports
+                "KDOL labor force: STALE 71d (kdol_cache/labforce__99999999.xlsx)" — the
+                newest labforce__* export is the 2026-09-15 one; no new file has landed.
+                Expected publications by the 3rd-Friday cadence in the release calendar:
+                Aug 2026 data on 2026-09-18, Sep on 2026-10-16, Oct on 2026-11-20. Not
+                read off KDOL's own release page in this run (dol.ks.gov 403s to the
+                fetch tool; the KLIC report needs an interactive session). Indirect
+                corroboration from this log: the 2026-11-10 KC metro entry already
+                carries September 2026 LAUS labor force figures.
+Outputs changed: none — parser not run. `git status --short` shows only the pre-existing
+                untracked data/pressure_releases/20261112T153853_8dea1cff/, not from this run.
+Validation:     n/a (no refresh attempted)
+Notes:          **THREE monthly vintages behind** (Aug, Sep, Oct 2026 unadopted), matching
+                the drift this layer showed before the 40-day window existed. The window
+                did its job this time — the file has read STALE since ~2026-10-25.
+                Chris needs to re-export the LAUS labor force report from
+                https://klic.dol.ks.gov/ into data/kdol_cache/ as labforce__*.xls or .xlsx
+                (either format; do not rename the extension), then re-run this routine.
+                The re-export should end at 2026-10; if it ends earlier, KDOL's schedule
+                has slipped and the expected-date list above needs a [VERIFY].
+                No benchmark-revision signal — the next annual revision is expected
+                spring 2027.
+
+## [2026-11-25] lodes | blocked
+Vintage before: 2015–2023 (lodes_s20.parquet years 2015…2023; commute_snapshot_s20.parquet
+                year 2023; data/lodes_cache holds ks_od_{main,aux}_JT00_2015…2023 and
+                county_v2_20_*_2015…2023, plus the 2023 JT01 resident-outbound files)
+Vintage after:  unchanged — 2015–2023
+Checked:        **LODES 2024 is published, in format version 8.5.** Direct requests to
+                lehd.ces.census.gov/data/lodes/LODES8/{st}/od/{st}_od_main_JT00_2024.csv.gz
+                returned 200 for all five bloc states (KS, CO, MO, NE, OK). The KS file is a
+                real gzip (application/x-gzip, 6,656,389 bytes, Last-Modified 2026-10-14),
+                and the KS od/ directory listing shows main+aux 2024. Version: the LEHD
+                data page's citation example reads "LODES, 8.5", and the data/lodes/
+                directory lists LODESTechDoc8.5.pdf dated 2026-10-28 (after 8.4 on
+                2025-12-03). The 2026-09-02 probe found 2024 at 404, so it published
+                between then and mid-October.
+Outputs changed: none. Cache NOT cleared, pipeline not run. `git status --short` shows only
+                the pre-existing untracked data/pressure_releases/20261112T153853_8dea1cff/
+                plus this log edit.
+Validation:     n/a — no refresh attempted.
+Notes:          **STEP 2 cannot adopt 2024. A code change is needed first.** fetch_lodes.py:15
+                hardcodes `LODES_YEARS = list(range(2015, 2024))`, and run_forecast.py:250
+                calls fetch_lodes() without `years`. So `refresh_dashboard.py --sources
+                lodes --states bloc` would clear data/lodes_cache, re-download 2015–2023 for
+                five states (the most expensive bulk pull in the pipeline) and change
+                nothing. That is the same frozen-year-list defect CBP hit on 2026-08-27 and
+                scripts/audit_cache_freshness.py flagged on 2026-09-02. Following the CBP
+                precedent, I left the cache alone and did not run the refresh.
+
+                REQUIRED HUMAN ACTION:
+                  1. fetch_lodes.py:15 → `range(2015, 2025)`, or better, a computed default
+                     with a 404 tolerance for the newest year only, as QCEW and JOLTS now
+                     have.
+                  2. **Check the 8.5 layout first.** A new LODES version can change columns
+                     or geography. Before refreshing, compare the 8.5 tech doc
+                     (LODESTechDoc8.5.pdf) with 8.4, and check that one 2024 KS OD file
+                     has the expected header (w_geocode, h_geocode, S000…, createdate).
+                  3. Then `python refresh_dashboard.py --sources lodes --states bloc`.
+                  4. The adopted pressure release keeps the 2023 resident-outbound flows
+                     (scripts/stage_lodes_outbound.py --year 2023). Advancing those to 2024
+                     is a separate staging step. Also check Alaska/Michigan 2024 coverage,
+                     since both were missing for 2023.
+                Expect the commute snapshot year to move 2023 → 2024 in all five states.
+                That is a visible change on the public dashboard, so a human should review
+                it.
+
+                Calendar row 7 ("2024 returns 404") is now out of date. I did not edit it,
+                because it is the routines' shared reference.
+
+## [2026-11-30] release | Kansas City metro panel rebuilt on the published Missouri forecast; release 20261130T222240_ccacf6e7
+Decision: Chris, in session on 2026-11-30, asked whether to adopt the staged release and publish to feat/cognitive-layer, main and master: "Adopt and publish (Recommended)".
+Vintage before: adopted release 20261117T221214_8929b5f9. Its Kansas City metro panel held the 2026-11-17 Missouri forecast, so the panel and the metro area page disagreed (Missouri side, 2035 median: 826,039 against 795,758).
+Vintage after:  adopted release 20261130T222240_ccacf6e7; rollback target 20261117T221214_8929b5f9. Built with build_county_pressure.py from the same evidence folder (2026-11-12-oews-wichita), no correction directory, no forecast rerun.
+Changed: pressure_kc_metro.parquet only. 27 values differ, all cohort_forecast rows for the nine Missouri counties (18 medians for 2026 and 2035, 9 percent changes). Missouri side 2026: 795,560 -> 789,204; 2035: 826,039 -> 795,758. Kansas side unchanged (555,864 and 569,090). The other thirteen tables hash the same as the previous release.
+Checked: every panel forecast row now equals the p50 in projections_s20.parquet and projections_s29.parquet; adopt_release re-hashed and re-validated all fourteen tables and confirmed the active release matched the staged manifest's previous release; scripts/validate_outputs.py --state 20 --pressure passes; scripts/build_metro_ranges.py --check 20 29 08 31 40 reproduces all five county tables and the stored ranges (31 areas, 3 across state lines).
+Also on 2026-11-30: 18 untracked June 2026 benchmark tables for Alabama, Hawaii and Minnesota were moved from data/outputs to data/outputs_parked/2026-06-partial-states/ (ignored by git). They made 25 metro tests fail on this machine only, because the tests and the app treat any projections_s*.parquet as a state on file. Nothing was deleted.
+Closes: decision 4 of the 2026-11-18 neighbour-state entry (the panel disagreeing with Missouri's own page).
+Pending: hosted verification after publication.

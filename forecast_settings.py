@@ -13,9 +13,9 @@ Colorado, Missouri, Nebraska and Oklahoma use, together:
     districts that report in only one of the two years where they are a
     tenth or more of their county (a reporting gap or a reorganization).
 
-Kansas is deliberately absent. Its forecast sits behind adopted release
-20261117T221214_8929b5f9, and moving it is a release decision, not a side
-effect of a code change. docs/cohort-migration-model.md records what the same
+Kansas is deliberately absent. Its forecast was adopted in release
+20261117T221214_8929b5f9 and is carried unchanged by later releases; moving
+it is a release decision, not a side effect of a code change. docs/cohort-migration-model.md records what the same
 settings would do to Kansas. Chris decided on 2026-11-18 to leave Kansas as
 adopted, so do not add "20" here without a new decision.
 """

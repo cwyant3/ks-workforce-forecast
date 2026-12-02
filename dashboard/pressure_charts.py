@@ -373,7 +373,8 @@ def award_industry_chart(selected,key,industry=None):
 
 def movement(frame,flows,county,names,key,resident_flows=None):
     st.markdown("### Where workers commute from")
-    st.caption("LODES 2023 primary jobs · existing home-to-work connections, not migration or extra available workers.")
+    from dashboard.commute_wording import release_commuting_label
+    st.caption(f"{release_commuting_label(frame, county)} · existing home-to-work connections, not migration or extra available workers.")
     total=current(series(frame,"lodes","total_jobs_at_worksite",county))
     inbound=current(series(frame,"lodes","jobs_workers_imported",county))
     for col,m,title in zip(metric_columns(3, key+"inbound"),["total_jobs_at_worksite","jobs_workers_imported","pct_workers_imported"],["Primary jobs at workplaces","Jobs held by incoming commuters","Incoming commuter share"]):
@@ -421,7 +422,8 @@ def residents(frame,resident_flows,county,key_names,key):
             st.markdown("#### Top work destinations outside the county")
             draw(horizontal(values,labels,"Primary jobs held by residents",color=BLUE),key+"destinations")
     note=total.get("quality_note","") or ""
-    st.caption("LODES 2023 primary jobs by home county, from Kansas's own file plus every other state's file of out-of-state workers. "
+    from dashboard.commute_wording import release_commuting_label
+    st.caption(f"{release_commuting_label(frame, county)} by home county, from Kansas's own file plus every other state's file of out-of-state workers. "
                f"{note} Counts are jobs, not people available to recruit.")
 
 

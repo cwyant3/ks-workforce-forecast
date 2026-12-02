@@ -95,6 +95,22 @@ def limit_bullet(flows: dict | None) -> str:
             "workplace's own state.")
 
 
+def release_commuting_label(observations: pd.DataFrame, county: str | None = None) -> str:
+    """'LODES 2024 primary jobs' for the county panels, read from the release's own LODES rows.
+
+    The captions carried a literal 2023 until 2026-12-02 and would have kept
+    saying so over a 2024 release. Falls back to no year when the rows do not
+    agree on one.
+    """
+    if observations is None or not {"source_id", "period_end"}.issubset(observations.columns):
+        return "LODES primary jobs"
+    rows = observations[observations.source_id.eq("lodes")]
+    if county is not None and "geography_id" in rows:
+        rows = rows[rows.geography_id.eq(county)]
+    years = {str(value)[:4] for value in rows.period_end.dropna().unique()}
+    return f"LODES {years.pop()} primary jobs" if len(years) == 1 else "LODES primary jobs"
+
+
 def county_panel_text(snapshot: pd.DataFrame) -> dict[str, str]:
     """Subtitle and caption for the county commute panel, from the table's own coverage and job universe."""
     complete = "inbound_coverage_complete" in snapshot and bool(snapshot.inbound_coverage_complete.all())

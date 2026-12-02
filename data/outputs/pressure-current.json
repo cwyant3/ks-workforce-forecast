@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "release_id": "20261130T222240_ccacf6e7",
-  "created_utc": "2026-11-30T22:22:41.268422+00:00",
+  "release_id": "20261202T180748_1326de40",
+  "created_utc": "2026-12-02T18:07:49.180489+00:00",
   "scope": {
     "state": "20",
     "pilot_counties": [
@@ -126,16 +126,16 @@
       "cbp-2023-ks-71.json": "8e6628e10fd08632607f74a2394672805ffc80c908d1c690e74992bac25829a3",
       "cbp-2023-ks-72.json": "7c4706de5a49a744cfa91cab23aa86272f76113e810babaf5e5cae5db6cc4e59",
       "cbp-2023-ks-81.json": "d5c1ce4805d4c3c752a3cd7b688d536cd6c31c26d36cabec9af77e1ba02b3621",
-      "commute_snapshot.parquet": "8c267f1d49d443a95abaed20715e6e6333dab237c4f1f1d3e80ab17b2d78ea46",
+      "commute_snapshot.parquet": "7763426dd00969cd18389ea43b3ec9153e90efcb83cc4699a43b6229e0ba505e",
       "FLAGS2025.zip": "492379dec18320f9110cf4a3e53cf850a8ed93846565868eaecb8a43c9bc58a1",
       "hd2025-full-source-scan-diagnosis.json": "2b21ad26c372a15c88152224f1bccaef6c7798f97fbfecedaab0975d127805cc",
       "HD2025.zip": "aadad9277a2255c85813b6d206475ddbf8a7330d79cc0236c2ecae685b00f1bf",
       "kansas-regional-2022-2032.xlsx": "784118a8623eddf7d809bb23db224f5f5674837af856588cf47314110fc9a111",
       "laus-kansas-2026.json": "e00958e9365a32768dd3ebcff2534e39be8366e4e2ef950217eb16a95e2116f5",
-      "lodes_flows.parquet": "d6010b46455cf91d613d08228d079ad12e6e233ed77ac952e3b15fbb283c3724",
-      "lodes_observations.parquet": "5bfb4df6746e859ba37586043d7b9f2418f5041a50c71bc83d96538de4a5c50b",
-      "lodes_resident_coverage_2023.json": "0442b5e82ffd441da9d7b6b842ac428c19fad17aadee12c3fd0f966980fd8ece",
-      "lodes_resident_flows_2023.parquet": "895c0a23cfd658839588bf77b6ef7d289a5a1437795567f08f1fd9c87991bfc8",
+      "lodes_flows.parquet": "de7edbbb67b2be2e9e5e4c8da2cfdfe711972da3bdd95a046c030965cdf03370",
+      "lodes_observations.parquet": "0d83a77a76ec83d315895779de187508a0ac99a9c34e20981e8ca4c9417cca40",
+      "lodes_resident_coverage_2024.json": "ad6732cd44ab2871c5dcf137b061096e2e595e55f72b1b339fdfdf1cd34e6b70",
+      "lodes_resident_flows_2024.parquet": "55d00bc09f8648b3579741ad76e87d0b03b1d256bbf7a23670dfcd2d348d3fbb",
       "metro-acs-2024-b23025-mo.json": "3d255821deda1c085c34f2d38d698dc6f68fcaee50ed25307bef3280bb82f0f5",
       "metro-acs-2024-s2301-mo.json": "8aa72b7fced1568ad77ea89bb66f71a53571599e4f58a7c5780ae2ca910dc3d4",
       "metro-laus-mo-2026.json": "5ed2ac03b893e776560e8250bf7253bf24e91b79b054887cfdfeacd853988f29",
@@ -466,7 +466,8 @@
       "qwi-2026-Q1-ks-71.json": "8c2c098eb9c930be0d7ba717a827fa04baeecdb8e5e84dc9c41076b9ca84d685",
       "qwi-2026-Q1-ks-72.json": "b7f9e22375b28546256cb8b5003793c07b2a9cf5bc6d94121a5bd753e781e37f",
       "qwi-2026-Q1-ks-81.json": "bd254324d3bf8657497e56fefedba7327c1ed4dc7cd0f45b02dd7e97fe3ddbcc",
-      "qwi-version.txt": "4143de0f8d7b53df5ebc0464165759d4748e2261206d28a3dd26ae0b5ec84e4c"
+      "qwi-version.txt": "4143de0f8d7b53df5ebc0464165759d4748e2261206d28a3dd26ae0b5ec84e4c",
+      "source-verification.json": "c7e2ef2c3af6764c58ce89e3475f2020b3e26a6c7bbbbb043cd43731796abe73"
     },
     "population_forecast": "projections_s20.parquet sha256 d6ec916ffa97ac7955181b522202e70f40406ff801bebdf6ef709ae93135b2f9",
     "geography_crosswalk_version": "2026-11-12",
@@ -476,7 +477,7 @@
   },
   "files": {
     "pressure_observations.parquet": {
-      "sha256": "93a3ea676cd14619ec88675f6c07d4c71fee6eaa41f1ed94d994e38b6e7043ed",
+      "sha256": "07d2f5f09c81700a669391550abdfb50961fb97b3ef61f4f8dd5740bd0e5cea3",
       "rows": 134043,
       "columns": [
         "geography_id",
@@ -922,8 +923,8 @@
       ]
     },
     "pressure_resident_flows.parquet": {
-      "sha256": "895c0a23cfd658839588bf77b6ef7d289a5a1437795567f08f1fd9c87991bfc8",
-      "rows": 16923,
+      "sha256": "55d00bc09f8648b3579741ad76e87d0b03b1d256bbf7a23670dfcd2d348d3fbb",
+      "rows": 16850,
       "columns": [
         "h_county_fips",
         "w_county_fips",
@@ -985,8 +986,8 @@
       ]
     },
     "pressure_lodes_flows.parquet": {
-      "sha256": "d6010b46455cf91d613d08228d079ad12e6e233ed77ac952e3b15fbb283c3724",
-      "rows": 18322,
+      "sha256": "de7edbbb67b2be2e9e5e4c8da2cfdfe711972da3bdd95a046c030965cdf03370",
+      "rows": 18534,
       "columns": [
         "w_county_fips",
         "h_county_fips",
@@ -1001,7 +1002,7 @@
       ]
     },
     "commute_snapshot_s20.parquet": {
-      "sha256": "8c267f1d49d443a95abaed20715e6e6333dab237c4f1f1d3e80ab17b2d78ea46",
+      "sha256": "7763426dd00969cd18389ea43b3ec9153e90efcb83cc4699a43b6229e0ba505e",
       "rows": 105,
       "columns": [
         "state_fips",
@@ -1193,10 +1194,10 @@
     },
     {
       "source_id": "lodes",
-      "reference_period": "2023-12-31",
+      "reference_period": "2024-12-31",
       "release_id": "LODES8",
       "adoption_status": "validated observations",
-      "verification_date": "2026-10-20",
+      "verification_date": "2026-12-02",
       "source_url": "https://lehd.ces.census.gov/data/lodes/LODES8/; https://lehd.ces.census.gov/data/lodes/LODES8/ks/od/"
     },
     {
@@ -1390,8 +1391,8 @@
     {
       "source_id": "lodes",
       "measure_id": "jobs_workers_imported",
-      "latest_reference": "2023-12-31",
-      "latest_usable": "2023-12-31",
+      "latest_reference": "2024-12-31",
+      "latest_usable": "2024-12-31",
       "statuses": {
         "published": 105
       }
@@ -1399,8 +1400,8 @@
     {
       "source_id": "lodes",
       "measure_id": "pct_residents_work_out_of_state",
-      "latest_reference": "2023-12-31",
-      "latest_usable": "2023-12-31",
+      "latest_reference": "2024-12-31",
+      "latest_usable": "2024-12-31",
       "statuses": {
         "published": 105
       }
@@ -1408,8 +1409,8 @@
     {
       "source_id": "lodes",
       "measure_id": "pct_residents_work_outside_county",
-      "latest_reference": "2023-12-31",
-      "latest_usable": "2023-12-31",
+      "latest_reference": "2024-12-31",
+      "latest_usable": "2024-12-31",
       "statuses": {
         "published": 105
       }
@@ -1417,8 +1418,8 @@
     {
       "source_id": "lodes",
       "measure_id": "pct_workers_imported",
-      "latest_reference": "2023-12-31",
-      "latest_usable": "2023-12-31",
+      "latest_reference": "2024-12-31",
+      "latest_usable": "2024-12-31",
       "statuses": {
         "published": 105
       }
@@ -1426,8 +1427,8 @@
     {
       "source_id": "lodes",
       "measure_id": "resident_out_of_state_jobs",
-      "latest_reference": "2023-12-31",
-      "latest_usable": "2023-12-31",
+      "latest_reference": "2024-12-31",
+      "latest_usable": "2024-12-31",
       "statuses": {
         "published": 105
       }
@@ -1435,8 +1436,8 @@
     {
       "source_id": "lodes",
       "measure_id": "resident_outbound_jobs",
-      "latest_reference": "2023-12-31",
-      "latest_usable": "2023-12-31",
+      "latest_reference": "2024-12-31",
+      "latest_usable": "2024-12-31",
       "statuses": {
         "published": 105
       }
@@ -1444,8 +1445,8 @@
     {
       "source_id": "lodes",
       "measure_id": "resident_primary_jobs",
-      "latest_reference": "2023-12-31",
-      "latest_usable": "2023-12-31",
+      "latest_reference": "2024-12-31",
+      "latest_usable": "2024-12-31",
       "statuses": {
         "published": 105
       }
@@ -1453,8 +1454,8 @@
     {
       "source_id": "lodes",
       "measure_id": "total_jobs_at_worksite",
-      "latest_reference": "2023-12-31",
-      "latest_usable": "2023-12-31",
+      "latest_reference": "2024-12-31",
+      "latest_usable": "2024-12-31",
       "statuses": {
         "published": 105
       }
@@ -1676,5 +1677,5 @@
       }
     }
   ],
-  "previous_release_id": "20261117T221214_8929b5f9"
+  "previous_release_id": "20261130T222240_ccacf6e7"
 }

@@ -51,6 +51,28 @@ def read_optional(outputs, name):
     return pd.read_parquet(path) if path.exists() else None
 
 
+def resident_flow_year(evidence_dir: Path) -> int | None:
+    """Year of the resident outbound evidence in the folder; None when there is none.
+
+    The year was a literal 2023 until 2026-12-02, so a folder staged for 2024
+    would have been built without its outbound figures and with no error. Two
+    years in one folder is refused: the release holds one commuting year.
+    """
+    years = sorted(int(m[1]) for p in Path(evidence_dir).glob("lodes_resident_flows_*.parquet")
+                   if (m := re.fullmatch(r"lodes_resident_flows_(\d{4})\.parquet", p.name)))
+    if len(years) > 1:
+        raise ValueError(f"More than one year of resident outbound evidence in {Path(evidence_dir).name}: {years}")
+    return years[0] if years else None
+
+
+def commuting_years(observations: pd.DataFrame) -> set[int]:
+    """Years of the LODES rows in an observation table."""
+    if not {"source_id", "period_end"}.issubset(observations.columns):
+        return set()
+    lodes = observations[observations.source_id.eq("lodes")]
+    return {int(str(value)[:4]) for value in lodes.period_end.dropna().unique()}
+
+
 def build(evidence_dir: Path, outputs: Path = OUTPUTS, *, correction_dir: Path | None = None,
           release_id: str | None = None, counties: list[str] | None = None) -> dict:
     """Stage a release. ``counties`` defaults to all 105 Kansas counties; pass
@@ -83,16 +105,21 @@ def build(evidence_dir: Path, outputs: Path = OUTPUTS, *, correction_dir: Path |
             location_basis="home and workplace", job_universe="JT01", release_id="LODES8.4-20251202_1657",
             source_url="https://lehd.ces.census.gov/data/lodes/LODES8/ks/od/",
             coverage_note="Complete scoped OD extract not yet adopted; legacy main-only data are not a complete shed.") for county in scope_counties]))
-    resident_flows_path = evidence_dir / "lodes_resident_flows_2023.parquet"
+    resident_year = resident_flow_year(evidence_dir)
     resident_flows = None
-    if resident_flows_path.exists():
+    if resident_year is not None:
         from fetch_lodes import resident_outbound_observations
-        resident_flows = pd.read_parquet(resident_flows_path)
-        coverage = json.loads((evidence_dir / "lodes_resident_coverage_2023.json").read_text(encoding="utf-8"))
+        # One commuting year per release: inbound and outbound figures sit in the same panel.
+        inbound_years = commuting_years(pieces[-1])
+        if inbound_years and inbound_years != {resident_year}:
+            raise ValueError(f"Commuting evidence mixes years: inbound {sorted(inbound_years)}, "
+                             f"resident outbound {resident_year}")
+        resident_flows = pd.read_parquet(evidence_dir / f"lodes_resident_flows_{resident_year}.parquet")
+        coverage = json.loads((evidence_dir / f"lodes_resident_coverage_{resident_year}.json").read_text(encoding="utf-8"))
         # The inbound-only placeholder is superseded by the measured outbound rows.
         pieces = [p[~(p.source_id.eq("lodes") & p.measure_id.eq("resident_outbound_jobs"))]
                   if {"source_id", "measure_id"}.issubset(p.columns) else p for p in pieces]
-        pieces.append(resident_outbound_observations(resident_flows, coverage, scope_counties, 2023))
+        pieces.append(resident_outbound_observations(resident_flows, coverage, scope_counties, resident_year))
     observations = normalize_observations(pd.concat(pieces, ignore_index=True))
     # Source payloads use mixed numeric/string flags. Preserve them as text,
     # rather than relying on Arrow's object-column type inference.
@@ -175,12 +202,21 @@ def build(evidence_dir: Path, outputs: Path = OUTPUTS, *, correction_dir: Path |
     oews_definitions = evidence_dir / "oews-area-definitions-2026-11-12.json"
     oews_verification_date = (json.loads(oews_definitions.read_text(encoding="utf-8"))["verified"]
                               if oews_definitions.exists() else "2026-10-20")
+    # A source re-verified after the base evidence was reviewed records its own
+    # date in source-verification.json ({"lodes": "2026-12-02"}); the manifest
+    # must not date newer evidence to the original review.
+    verified_path = evidence_dir / "source-verification.json"
+    verified = json.loads(verified_path.read_text(encoding="utf-8")) if verified_path.exists() else {}
+    for source, date in verified.items():
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(date)):
+            raise ValueError(f"source-verification.json: {source} needs an ISO date, got {date!r}")
+    verified.setdefault("oews", oews_verification_date)
     sources = []
     for source, rows in observations.groupby("source_id"):
         sources.append({"source_id": source, "reference_period": str(rows.period_end.max()),
             "release_id": "; ".join(sorted(rows.release_id.dropna().unique())),
             "adoption_status": "validated observations" if rows.availability_status.eq("published").any() else "unavailable",
-            "verification_date": oews_verification_date if source == "oews" else "2026-10-20",
+            "verification_date": verified.get(source, "2026-10-20"),
             "source_url": "; ".join(sorted(rows.source_url.dropna().unique()))})
     sources.extend([
         {"source_id":"apprenticeship", "adoption_status":"disabled: aggregate export/geography unresolved", "verification_date":"2026-10-20"},

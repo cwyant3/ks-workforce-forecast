@@ -42,9 +42,18 @@ Each upstream agency publishes on its own calendar, so refreshing everything
 whenever any one source updates is wasteful and blurs the audit trail. --sources
 narrows the cache clear to one source's cache, leaving every other cache intact
 so the pipeline re-fetches ONLY the source that actually published. The pipeline
-itself still runs `--all` (the tested path); the deterministic layers recompute
-to byte-identical outputs because the seed and their caches are unchanged, so the
-resulting git diff isolates the source that moved. See
+itself still runs `--all` (the tested path), which rewrites every table. That
+alone does NOT isolate the source: parquet bytes are not reproducible, and a
+table whose committed copy trails the code comes out different although the
+named source never touched it (2026-12-02: a JOLTS run rewrote 28 tables, 19
+of them byte-only and 8 with unrelated content changes).
+
+So the driver settles the tables after the pipeline (refresh_scope.py, added
+2026-12-02): a table rewritten with the same content gets its earlier bytes
+back, and under --sources a table that changed but is not fed by a named
+source is restored and reported as HELD BACK. What is left modified is what
+the named source changed. A full refresh holds nothing back.
+--allow-unrelated-changes turns the holding back off for one run. See
 docs/data-source-release-calendar.md for the release calendar the scheduled
 routines are built from.
 
@@ -70,6 +79,7 @@ import time
 from pathlib import Path
 
 import bulk_cache
+from refresh_scope import OutputGuard
 from scripts.parse_manual_ks_occproj import select_demand_workbooks
 
 BASE_DIR = Path(__file__).parent
@@ -480,11 +490,14 @@ def resolve_sources(names: list[str]) -> list[str]:
     return ordered
 
 
-def refresh_state(state: str, sims: int) -> int:
+def refresh_state(state: str, sims: int, guard: OutputGuard | None = None) -> int:
     """Run the manual parsers, pipeline, and validation for one state.
 
     Cache clearing is NOT done here — it happens once, before the state loop, so
     a multi-state refresh re-fetches each source once instead of once per state.
+
+    `guard` settles the output tables between the pipeline and validation, so
+    validation checks the tables as they will be left on disk.
     """
     print("\n" + "-" * 60)
     print(f"  State {state}")
@@ -598,6 +611,10 @@ def refresh_state(state: str, sims: int) -> int:
         print(f"\n!! run_forecast.py FAILED (exit {run.returncode}) — aborting before validation.")
         return run.returncode
 
+    # ── Keep the run inside its source's tables ───────────────────────────
+    if guard is not None:
+        guard.settle()
+
     # ── Validate ──────────────────────────────────────────────────────────
     print("\n=== Validating outputs ===")
     val = subprocess.run(
@@ -674,6 +691,10 @@ def main() -> int:
     parser.add_argument("--skip-tests", action="store_true",
                         help="Do not run tests/ before refreshing. For a deliberate "
                              "bypass only; the default runs them every time.")
+    parser.add_argument("--allow-unrelated-changes", action="store_true",
+                        help="With --sources: keep tables that changed although no named "
+                             "source feeds them, instead of restoring them. For a reviewed "
+                             "catch-up only; the default holds them back and reports them.")
     parser.add_argument("--pressure-only", type=Path, metavar="EVIDENCE_DIR",
                         help="Stage county pressure from verified source artifacts without clearing caches or rerunning population")
     parser.add_argument("--pressure-corrections", type=Path,
@@ -773,24 +794,41 @@ def main() -> int:
         print(f"    Cache: {bulk_dir} (removed when this run finishes)")
         print(f"    Expect ~1.4 GB transient disk use while QCEW years download.")
 
+    # Copy the output tables before the pipeline touches them, so that after it
+    # the run can be kept inside the tables its source feeds (refresh_scope.py).
+    # The copy lives outside data/ and is removed when the run finishes.
+    guard = OutputGuard.take(DATA_DIR / "outputs", Path(tempfile.mkdtemp(prefix="kswf-outputs-")),
+                             source_names, hold_back=not args.allow_unrelated_changes)
+    if source_names and args.allow_unrelated_changes:
+        print("\n!! --allow-unrelated-changes: tables no named source feeds are NOT held back this run.")
+
     try:
         for state in states:
-            rc = refresh_state(state, args.sims)
+            rc = refresh_state(state, args.sims, guard)
             if rc != 0:
                 print(f"\n!! State {state} FAILED (exit {rc}) — stopping. "
                       f"States already completed are refreshed and valid.")
+                print("\n" + "\n".join(guard.report(scope)))
                 return rc
     finally:
+        guard.discard()
         if bulk_dir is not None:
             os.environ.pop(bulk_cache.ENV_VAR, None)
             shutil.rmtree(bulk_dir, ignore_errors=True)
             print(f"\n=== Removed shared bulk-archive cache ===")
+
+    print("\n" + "\n".join(guard.report(scope)))
+    if guard.restore_failed:
+        print("\n!! Some tables could not be put back. Do NOT commit — check them against git first.")
+        return 1
 
     # ── Manual-source staleness report ────────────────────────────────────
     stale = report_manual_sources(now_ts)
 
     print("\n" + "=" * 60)
     print(f"  REFRESH COMPLETE — {len(states)} state(s) regenerated and validated.")
+    if guard.held_back:
+        print(f"  {len(guard.held_back)} table(s) HELD BACK — see 'Output tables' above.")
     if stale:
         print("  Manual sources needing a download before next run:")
         for s in stale:

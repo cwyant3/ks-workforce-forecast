@@ -479,9 +479,16 @@ python refresh_dashboard.py --list-sources                 # print the source ->
 ```
 
 - `--sources` clears **only** the named source's cache, so every other layer is
-  served from cache and the resulting git diff isolates the source that moved.
-  The pipeline still runs `--all`; the deterministic layers recompute to
-  identical outputs because the seed and their caches are unchanged.
+  served from cache. The pipeline still runs `--all` and rewrites every table,
+  so the driver settles the tables afterwards (`refresh_scope.py`): a table
+  rewritten with the same content gets its earlier bytes back, and a table that
+  changed although no named source feeds it is restored and listed as
+  **HELD BACK** at the end of the run. What `git status` then shows is what the
+  named source changed. Held-back differences come from code or other-source
+  changes since the tables were last committed; a full refresh (no `--sources`)
+  or `--allow-unrelated-changes` produces them for a review of their own.
+  `refresh_scope.SOURCE_OUTPUTS` is the source-to-table map; a new output table
+  needs an entry there.
 - `--states bloc` covers KS, CO, MO, NE, OK — every state whose outputs are
   tracked in git and therefore served by the app. Refreshing Kansas alone leaves
   the neighbour states a vintage behind on the same series, which the

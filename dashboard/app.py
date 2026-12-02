@@ -30,6 +30,7 @@ sys.path.insert(0, str(ROOT))
 
 from dashboard.presentation import plot_chart
 from dashboard.responsive import METRIC_GRID_CSS, metric_columns
+from dashboard.labor_context import state_monthly_series, trend_figure, year_ago
 
 OUTPUT_DIR = ROOT / "data" / "outputs"
 QCEW_CACHE = ROOT / "data" / "qcew_cache"
@@ -3208,10 +3209,10 @@ def main():
                 unsafe_allow_html=True,
             )
         else:
-            # Latest monthly state-level snapshot
-            state_mo = kdol_lf_state[kdol_lf_state["month"].notna()].copy()
-            state_mo["_period"] = state_mo["Periodyear"].astype("Int64") * 100 + state_mo["month"].astype("Int64")
-            state_mo = state_mo.sort_values("_period")
+            # Latest monthly state-level snapshot. The table holds a seasonally
+            # adjusted and an unadjusted row per month; the page uses the
+            # unadjusted one throughout, to match the county rows below.
+            state_mo = state_monthly_series(kdol_lf_state)
 
             latest = state_mo.iloc[-1]
             latest_yr = int(latest["Periodyear"])
@@ -3219,10 +3220,8 @@ def main():
             month_name = pd.Timestamp(year=latest_yr, month=latest_mo, day=1).strftime("%B %Y")
 
             # Year-ago comparison for delta
-            yr_ago_period = (latest_yr - 1) * 100 + latest_mo
-            yr_ago = state_mo[state_mo["_period"] == yr_ago_period]
-            yr_ago_unemprate = float(yr_ago["Unemprate"].iloc[0]) if not yr_ago.empty else None
-            yr_ago_lfpr      = float(yr_ago["Clfprate"].iloc[0])   if not yr_ago.empty else None
+            yr_ago_unemprate = year_ago(state_mo, "Unemprate")
+            yr_ago_lfpr      = year_ago(state_mo, "Clfprate")
 
             cur_unemprate = float(latest["Unemprate"])
             cur_lfpr      = float(latest["Clfprate"])
@@ -3278,47 +3277,15 @@ def main():
 
             st.markdown("<br>", unsafe_allow_html=True)
 
-            # 24-month trend chart: unemployment rate + LFPR
-            recent = state_mo.tail(24).copy()
-            recent["period_label"] = (
-                recent["Periodyear"].astype(int).astype(str) + "-" +
-                recent["month"].astype(int).astype(str).str.zfill(2)
-            )
-
-            from plotly.subplots import make_subplots
-            fig_pulse = make_subplots(specs=[[{"secondary_y": True}]])
-            fig_pulse.add_trace(go.Scatter(
-                x=recent["period_label"], y=recent["Unemprate"],
-                mode="lines+markers", name="Unemployment Rate (%)",
-                line=dict(color=C_RED, width=2.5), marker=dict(size=5),
-                hovertemplate="<b>%{x}</b><br>Unemp Rate: %{y:.1f}%<extra></extra>",
-            ), secondary_y=False)
-            fig_pulse.add_trace(go.Scatter(
-                x=recent["period_label"], y=recent["Clfprate"],
-                mode="lines+markers", name="LFPR (%)",
-                line=dict(color=C_BLUE, width=2.5, dash="dot"), marker=dict(size=5),
-                hovertemplate="<b>%{x}</b><br>LFPR: %{y:.1f}%<extra></extra>",
-            ), secondary_y=True)
-            fig_pulse.update_layout(
-                title=dict(text="Kansas Unemployment Rate &amp; LFPR — Last 24 Months",
-                           font=dict(size=15, color=C_BLUE)),
-                xaxis=dict(title="Month", tickangle=-45,
-                           title_font=dict(color="black"),
-                           tickfont=dict(color="black", size=9)),
-                legend=dict(orientation="h", yanchor="bottom", y=1.02,
-                            xanchor="right", x=1, font=dict(color="black")),
-                plot_bgcolor=C_LIGHT, paper_bgcolor="white",
-                margin=dict(t=80, b=80, l=60, r=60), hovermode="x unified",
-            )
-            fig_pulse.update_yaxes(
-                title_text="Unemployment Rate (%)", tickformat=".1f",
-                color="black", secondary_y=False,
-            )
-            fig_pulse.update_yaxes(
-                title_text="LFPR (%)", tickformat=".1f",
-                color="black", secondary_y=True,
-            )
-            plot_chart(fig_pulse, width="stretch")
+            # 24-month trend chart: unemployment rate + LFPR, one series
+            plot_chart(trend_figure(state_mo, rate_color=C_RED, participation_color=C_BLUE,
+                                    background=C_LIGHT), width="stretch")
+            unreported = state_mo.tail(24)
+            unreported = unreported[unreported["Unemprate"].isna()]
+            if not unreported.empty:
+                gaps = ", ".join(pd.Timestamp(year=int(r.Periodyear), month=int(r.month), day=1).strftime("%B %Y")
+                                 for r in unreported.itertuples())
+                st.caption(f"No estimate is in KDOL's file for {gaps}; the lines are not drawn across it.")
 
             # County-level latest snapshot table
             if kdol_lf_recent is not None and not kdol_lf_recent.empty:

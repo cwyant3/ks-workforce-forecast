@@ -2744,3 +2744,14 @@ Notes:          Not read off KDOL's release page: whether November 2026 is alrea
                 checkout, so it was left alone here.
                 Not published: the hosted app shows this layer only after the branch
                 is merged and pushed.
+
+## [2026-12-02] verification | JOLTS and KDOL labor force confirmed on the hosted app
+Decision: Chris, in session on 2026-12-02: "Publish". Commits ee3cc86 and 4d3aa2d pushed without force to feat/cognitive-layer, main and master at about 15:53 UTC, after 374 tests passed and 1 skipped in the main checkout. Hosted app read a few minutes later, after waking it from sleep: Full Explorer, Demand Pressure reads "Kansas Cached Labor Market Context — October 2026" with labor force 1,548,864, employed 1,487,463, 61,401 unemployed, rate 4.0%, participation 66.3%, which are the not-seasonally-adjusted October values in kdol_labforce_state_s20.parquet. The county snapshot heading reads October 2026. The JOLTS change has nothing visible to check: the app reads jolts_vacancy_rates.parquet, which did not change. Not checked on the hosted app: county snapshot rows, other counties, phone widths.
+
+## [2026-12-02] dashboard | Statewide labor force section shows one series (branch fix/labor-force-one-series, not published)
+Decision: Chris, in session on 2026-12-02: "Yes, fix chart".
+Found on the hosted app during the check above, and present before that publish: the state table holds a seasonally adjusted and an unadjusted row for every month, and the section did not choose between them. The "Last 24 Months" chart took the last 24 rows, which is 12 months with the two series interleaved, drawn as one zigzag line. The headline cards took whichever October row sorted last.
+Changed: dashboard/labor_context.py selects the not-seasonally-adjusted series, one row per month, and refuses a table with two rows for a month in that series. That is the series the page's source note already names and the only one the county rows have. The chart shows 24 months, says "not seasonally adjusted" in its title, and leaves a month with no estimate as a gap, with a caption naming it (October 2025 at present). The year-ago comparisons read the same series.
+Not changed: the headline figures. They were already the unadjusted October values (1,548,864 and 4.0%), by sort order and not by choice. The year-ago lines still read "no data", because October 2025 is empty in KDOL's export.
+Checked: 379 tests pass and 4 skip in a worktree, among them tests/test_labor_context.py (8 cases, including the stored Kansas table); the app run locally from the worktree shows 24 single points, the October 2025 gap and its caption, and the same headline figures as the hosted app.
+Pending: Chris's approval to commit and publish; hosted check afterwards.

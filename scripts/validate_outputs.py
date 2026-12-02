@@ -105,11 +105,15 @@ ANNUAL_VINTAGE_CHECKS: tuple[dict, ...] = (
     # CBP runs ~18 months behind: 2023 CBP released 2025-06-26.
     {"label": "cbp", "file": "cbp_s{state}.parquet",
      "year_col": "year", "normal_lag": 3, "released_month": 9},
-    # LODES is the most irregular publisher here — 8.3 (2022 data) shipped
-    # 2024-11-19 and 2023 appeared without an announcement anyone caught. Held
-    # deliberately loose at 4 year-round rather than pretending to know a month.
+    # LODES publishes data year Y late in Y+2: 2022 on 2024-11-19, 2023 on
+    # 2025-12-03, 2024 on 2026-10-14. So the newest year is 2 behind from the
+    # release until New Year and 3 behind for most of the next year. Held at 3
+    # year-round (tightened from 4 on 2026-12-02, when 2024 was adopted): 3 is
+    # the lag of a current table, and 4 means a release was missed or the table
+    # went backwards. fetch_lodes skips a year that is not published yet, so
+    # this limit is what stops that tolerance from hiding a lost year.
     {"label": "lodes", "file": "lodes_s{state}.parquet",
-     "year_col": "year", "normal_lag": 4, "released_month": 1},
+     "year_col": "year", "normal_lag": 3, "released_month": 1},
     # KSDE/CCD via the Urban Institute API, which lags the NCES collection.
     {"label": "ksde", "file": "ksde.parquet", "national": True,
      "year_col": "year", "normal_lag": 2, "released_month": 6},

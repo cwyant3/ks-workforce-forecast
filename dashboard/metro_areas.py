@@ -23,6 +23,7 @@ REQUIRED_FROM_ROOT = ("area_scope", "county_rows", "working_age_forecast", "area
 if not all(hasattr(areas, name) for name in REQUIRED_FROM_ROOT):
     areas = importlib.reload(areas)
 
+from dashboard import commute_wording as wording
 from dashboard.pressure_charts import BLUE, GOLD, TEAL, draw, horizontal, style
 from dashboard.responsive import metric_columns
 from fetch_lodes import FIPS_TO_ABBR
@@ -600,37 +601,37 @@ def render_metro_area(reader, state_fips, state_name, state_names, on_file, slot
     # ── 9. Commuting ─────────────────────────────────────────────────────
     st.divider()
     st.markdown(f"### 9. Commuting{part}")
-    flows = areas.commuting(areas.flow_rows(reader, scope), scope)
+    flow_table = areas.flow_rows(reader, scope)
+    flows = areas.commuting(flow_table, scope)
     if flows is None:
         st.info("County-to-county commuting flows are not on file for every county on this page.")
+    elif wording.mixed_coverage(flow_table, flows["year"]):
+        # One state's table counts state-line commuters and another's does not:
+        # adding them, or setting them side by side, would compare unlike counts.
+        st.info(wording.MIXED_NOTICE)
+        flows = None
     else:
-        year = flows["year"]
         single = len(flows["by_side"]) == 1
         if single:
-            share = 100 * flows["held_by_area_residents"] / flows["jobs"] if flows["jobs"] else None
-            cards = [(f"Jobs located here held by in-state residents, {year}", _n(flows["jobs"])),
-                     ("Of those, held by residents of these counties", _n(flows["held_by_area_residents"])),
-                     ("Share held by residents of these counties", _n(share, 1, "%"))]
-            for col, (title, value) in zip(metric_columns(3, "metro-commute"), cards):
-                col.metric(title, value)
+            cards = wording.single_side_cards(flows)
         else:
-            sides = flows["by_side"]
-            st.dataframe(pd.DataFrame({
-                "Workplace side": [state_names.get(s, s) + " counties" for s in sides.state],
-                "Jobs held by residents of the same state": sides.jobs,
-                "Of those, held by residents of the area's counties in that state": sides.held_by_area_residents}),
-                hide_index=True, width="stretch")
-        if not flows["crosses_state_lines"]:
-            st.warning("The commuting tables on file count only workers who live in the same state as their "
-                       "workplace. Workers who cross a state line to work here are not counted"
-                       + ("." if single else ", so no share of jobs held by area residents is given for the whole area."))
+            sides = wording.side_table(flows, state_names)
+            st.dataframe(sides, hide_index=True, width="stretch",
+                         column_config={name: st.column_config.NumberColumn(format="%,d")
+                                        for name in sides.columns[1:]})
+            cards = wording.whole_area_cards(flows)
+        if cards:
+            for col, (title, value) in zip(metric_columns(3, "metro-commute"), cards):
+                col.metric(title, _n(value, 1, "%") if title.startswith("Share") else _n(value))
+        warning = wording.in_state_only_warning(flows, single)
+        if warning:
+            st.warning(warning)
         origins = flows["outside_origins"].head(10)
         if not origins.empty:
             st.markdown("**Largest home counties outside the counties on this page**")
             draw(horizontal(origins.jobs.tolist(), [_place(c) for c in origins.h_county_fips], "Jobs", color=BLUE),
                  "metro_commute_origins")
-        st.caption(f"OBSERVED · Census LEHD Origin-Destination Employment Statistics (LODES), {year}. "
-                   "Workplace-based job counts by workers' home county. " + f"Coverage: {scope.status(state_names)}.")
+        st.caption(wording.source_caption(flows, wording.job_universe(flow_table), scope.status(state_names)))
 
     # ── 10. Limits ────────────────────────────────────────────────────────
     st.divider()
@@ -642,8 +643,7 @@ def render_metro_area(reader, state_fips, state_name, state_names, on_file, slot
         "area together apart from that, so the range may be too narrow if the two sides rise and fall together.",
         "**Counties in states not on file.** An area that reaches into such a state is partial until that state's "
         "tables are added; it then becomes complete with no change to this page.",
-        "**Commuting across state lines.** The stored commuting tables cover workers who live in the workplace's "
-        "own state.",
+        wording.limit_bullet(flows),
         "**Sector prediction intervals and complete observed sector baselines**, for the reasons given in section 7.",
         "**Kansas-only layers.** The adopted Kansas county release, Kansas regional occupation outlooks and BLS "
         "OEWS area wages are county or OEWS-area products and are not part of this page.",

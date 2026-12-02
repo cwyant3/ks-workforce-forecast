@@ -31,6 +31,7 @@ sys.path.insert(0, str(ROOT))
 from dashboard.presentation import plot_chart
 from dashboard.responsive import METRIC_GRID_CSS, metric_columns
 from dashboard.labor_context import state_monthly_series, trend_figure, year_ago
+from dashboard.commute_wording import county_panel_text
 
 OUTPUT_DIR = ROOT / "data" / "outputs"
 QCEW_CACHE = ROOT / "data" / "qcew_cache"
@@ -2841,6 +2842,8 @@ def main():
             )
         else:
             snap_year = int(commute_df["year"].max()) if "year" in commute_df.columns else "latest"
+            # Subtitle and caption follow the table's own coverage and job universe.
+            commute_text = county_panel_text(commute_df)
 
             st.markdown(f"""
 <div style="background:linear-gradient(135deg,{C_BLUE} 0%,#005BB5 100%);
@@ -2849,7 +2852,7 @@ def main():
     {selected_state} — Commute Flows (LODES) · {snap_year}
   </strong><br>
   <span style="opacity:0.85;font-size:0.88rem;">
-    Share of county jobs filled by local residents vs. in-commuters · Census LEHD OD Main file
+    {commute_text["subtitle"]}
   </span>
 </div>""", unsafe_allow_html=True)
 
@@ -2874,7 +2877,7 @@ def main():
 
             # Scatter: local % vs total jobs
             st.markdown("#### Local Worker Share vs. Total Jobs at Worksite")
-            st.caption("Primary-job residence patterns describe existing commuting relationships, not additional available workers. Full outbound coverage is not included.")
+            st.caption(commute_text["caption"])
 
             commute_plot = commute_df.copy()
             # Attach county names from summary

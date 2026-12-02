@@ -37,6 +37,13 @@ Each source has one scheduled Claude Code routine under
    > ```
    >
    > Budget review time for the whole tree, not just the named source.
+   >
+   > **Since 2026-12-02 the driver settles this itself** (`refresh_scope.py`).
+   > After the pipeline it puts back every table rewritten with the same
+   > content, and under `--sources` it restores any table the named source does
+   > not feed and lists it as **HELD BACK** at the end of the run. `git status`
+   > then shows the named source's tables only. Copy the driver's "Output
+   > tables" section into the log entry when it lists anything held back.
 3. **Refresh every deployed state.** `--states bloc` covers KS, CO, MO, NE, OK —
    the five states whose outputs are tracked in git and therefore served by the
    app. Refreshing Kansas alone leaves the neighbour states on an older vintage
@@ -83,7 +90,7 @@ moves year to year, the window carries an extra fire or two to absorb the slip.
 | 4 | JOLTS | Monthly | Jul 2026 → **2026-09-01** 10:00 ET. Dec 2025 data slipped 2026-02-03 → 2026-02-05 (appropriations lapse). | `ks-refresh-jolts` | `0 7 2 * *` | 2nd monthly |
 | 5 | IPEDS completions | Annual (provisional) | Provisional ≈9 months after the fall collection closes (collection closes mid-October). **Collection year 2024 adopted 2026-09-02** (`C2024_A.zip` + `HD2024.zip` both live; 2025 still 404). The 2025-26 fall provisional release was 2026-07-28, but the 2025 bulk zips were still 404 on 2026-10-19. | `ks-refresh-ipeds` | `0 7 15 8,9,10 *` | Aug/Sep/Oct 15 |
 | 6 | CBP | Annual (~18 mo lag) | 2023 CBP released **2025-06-26** (adopted 2026-08-27). 2024 CBP **not out as of 2026-08-27** — confirmed twice that day: the census.gov CBP updates page advertises 2023 as newest, and `api.census.gov/data.json` lists vintages 1986…2023 with no 2024 endpoint. | `ks-refresh-cbp` | `0 7 27 6,7,8 *` | Jun/Jul/Aug 27 |
-| 7 | LODES | Annual | LODES 8.3 (2022 data) released **2024-11-19**. Tech doc rev 8.4 dated 2025-12-03 — and **2023 data is in fact published**, confirmed by direct request 2026-09-02. **2022 + 2023 adopted 2026-09-02**; 2024 returns 404. | `ks-refresh-lodes` | `0 7 20 11,12 *` | Nov 20, Dec 20 |
+| 7 | LODES | Annual | Data year Y publishes late in Y+2: 2022 (LODES 8.3) on **2024-11-19**; 2023 (8.4), tech doc dated 2025-12-03; 2024 (8.5), files dated **2026-10-14**, tech doc dated 2026-10-19. **2024 adopted 2026-12-02** for all five states, and the published tables now include workers who live in another state (the `aux` file). 2025 returned 404 on 2026-12-02. The year list is computed (`default_lodes_years`), so 2025 needs no code edit. | `ks-refresh-lodes` | `0 7 20 11,12 *` | Nov 20, Dec 20 |
 | 8 | OES/OEWS | Annual — **part-manual** | May 2025 estimates released **2026-05-15** (delayed by the 2025-10-01→11-12 shutdown). Normal cadence is early April. **Fully unblocked 2026-09-03 — both layers adopted through 2025** (state 2015–2025, sector 2021–2025). Every `oesm25*` pattern 403s and `oesm24{st,in4,nat}` too, so each layer falls through its own three-tier chain ending at `data/oes_manual/all_data_M_{year}.xlsx`. The same change fixed a 3–4x aggregation double-count in the sector layer; see §4. | `ks-refresh-oes` | `0 7 4,16 4,5,6 *` | 4th + 16th of Apr/May/Jun |
 | 9 | SSA OASDI-SC | Annual — **manual** | 2024 edition released **August 2025**; 2025 edition in hand **2026-09-01** (release date itself unconfirmed). **Edition YY holds December YY data** — the Table 4 title in `oasdi_sc25.xlsx` reads "December 2025" (read directly 2026-09-15). The earlier "2025 edition = data year 2024" statement here was wrong and the parser stamped it that way until 2026-09-15; `parse_manual_ssa.py` now reads the year from the sheet title and refuses a workbook whose title disagrees with its filename. **Adopted 2026-09-01; re-stamped year=2025 on 2026-09-15.** | `ks-refresh-ssa` | `0 8 15 8,9 *` | Aug 15, Sep 15 |
 | 10 | KDOL labor force | Monthly — **manual** | Jul 2026 KS labor report → **2026-08-21** (3rd Friday, same day as the BLS state release). Annual benchmark revision released 2026-05-22. | `ks-refresh-kdol-labforce` | `0 8 22 * *` | 22nd monthly |
@@ -377,6 +384,37 @@ to carry the 2026 headers too.
   first refresh after the fix delete the only copy of 2025. Any future partial
   fallback needs the same treatment: **a hand-placed file must never sit in a
   directory the refresh driver clears.**
+
+- **LODES (#7)** was the seventh instance, found by its routine on 2026-11-25
+  and fixed 2026-12-02. **Fixed permanently; no year bump is needed next
+  cycle.** `LODES_YEARS = list(range(2015, 2024))` with no `years` passed from
+  `run_forecast.py`, so `--sources lodes` would have re-pulled 2015–2023 while
+  Census had 2024 published. Replaced with `default_lodes_years()` (2015 →
+  two years before the current year).
+
+  Two things specific to this source:
+
+  1. *The legacy entry point swallowed gaps.* `fetch_lodes_scoped` records a
+     partition it cannot read in a coverage table and carries on, and
+     `fetch_lodes` threw that table away. A 404, a timeout or a file that
+     failed validation simply left the year out. `keep_complete_years` now
+     skips a year only when every failed partition returned HTTP 404 and the
+     year is one of the two newest that could be unpublished; anything else
+     raises. The validator's LODES limit was tightened from 4 years to 3 so a
+     table that loses its newest year fails instead of passing.
+  2. *Adopting 2024 changed what the tables count.* The committed tables for
+     all five states were main-file only (in-state residents). The current
+     fetcher reads main and aux, so the rebuilt tables count workers who live
+     in any state. Kansas jobs for 2023 rise from 1,248,210 to 1,408,766 on
+     that change alone. All five states were rebuilt together and the page
+     wording follows the table (`dashboard/commute_wording.py`); a page whose
+     states disagree on coverage shows a notice instead of figures.
+
+  The Kansas county commute panel is NOT advanced by this: the app serves it
+  from the adopted pressure release (2023, primary jobs). Moving it to 2024
+  means staging a new release from 2024 evidence
+  (`scripts/stage_lodes_outbound.py --year 2024` and the inbound evidence),
+  which is a separate adoption decision.
 
 - **KSDE (#11)** is likewise conservative: `ksde_cache` is preserved by the
   monthly refresh on purpose.

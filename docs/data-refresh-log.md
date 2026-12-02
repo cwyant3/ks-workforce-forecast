@@ -2765,3 +2765,68 @@ Changed: refresh_dashboard.py copies data/outputs before the pipeline and settle
 Checked on a real run in the main checkout: `python refresh_dashboard.py --sources jolts --states 20 --skip-tests` (tests had just passed on the same commit: 389 pass, 4 skip in a worktree). jolts_cache was cleared and re-fetched live. Result: exit 0, output validation passed, and `git status --short` showed no output table modified. The driver reported 16 tables rewritten with the same content and put back, none changed and kept (JOLTS was already current from this morning's run), and 8 HELD BACK: acs_combined_s20, commute_metrics_s20, commute_snapshot_s20, lodes_s20, participation_s20, projections_effective_s20, sector_projections_s20, state_sector_projection_s20. Those are the same 8 the review entry above describes. The same command this morning left 28 tables modified.
 Limits: a table a named source does feed is still produced by the current code, so it carries any code change since it was last committed along with the new data. The 8 held-back Kansas tables will be reported on every single-source Kansas run until someone decides what to do with them: five are copies the adopted release overrides, and lodes_s20 must not be adopted without the other four states and a change to the metro page wording.
 For routines: nothing to change. A run's `git status --short` should now list only its own source's tables; copy the driver's "Output tables" section into the log entry when it lists anything held back.
+
+## [2026-12-02] lodes | refreshed through 2024, all five states (branch feat/lodes-2024, not published)
+Decision: Chris, in session on 2026-12-02: "adopt LODES 2024". Closes the 2026-11-25 "blocked" entry.
+Vintage before: 2015–2023 in lodes_s{20,08,29,31,40}.parquet; commute_snapshot year 2023. All five
+                tables held the main file only (workers who live in the workplace's state).
+Vintage after:  2015–**2024** in all five; commute_snapshot year 2024. All five now hold main and
+                aux (workers who live in any state), all jobs (JT00), inbound coverage complete.
+Checked:        Census server, 2026-12-02: {st}_od_main_JT00_2024 and {st}_od_aux_JT00_2024 return
+                200 for KS, CO, MO, NE and OK, all dated 2026-10-14; ks 2025 returns 404. The KS
+                files for 2015, 2022 and 2023 carry their original dates and the same byte sizes as
+                the cached copies, so 8.5 did not re-issue earlier years and the cache was not
+                cleared.
+                Layout: the 2024 KS main and aux files have the same 13-column header as 2023
+                (w_geocode, h_geocode, S000, SA01-03, SE01-03, SI01-03, createdate), 15-digit
+                geocodes. LODESTechDoc8.5.pdf (rev. 20261019) against 8.4 (rev. 20251203): the OD
+                file structure is unchanged, the data are still on 2020 census blocks, and the
+                year range moves from 2002-2023 to 2002-2024. The only structural change is that
+                checksum files now accompany each data file. States without data for 2022-2024:
+                Alaska and Michigan, as before.
+Code:           fetch_lodes.py computes its year list (default_lodes_years, 2015 to two years
+                before the current year) in place of LODES_YEARS = range(2015, 2024).
+                fetch_lodes no longer returns whatever years it could read: a year is skipped
+                only when every failed partition returned HTTP 404 and it is one of the two
+                newest that could be unpublished; any other gap raises. validate_outputs.py
+                tightens the LODES vintage limit from 4 years to 3. dashboard/commute_wording.py
+                supplies the commuting labels from what the table counts.
+Outputs changed: lodes_s*, commute_metrics_s* and commute_snapshot_s* for the five states (15
+                tables). Built by calling fetch_lodes, compute_commute_metrics and
+                latest_commute_snapshot as run_forecast.py step 9 does, so the forecast was not
+                rerun and no other table changed. Neighbour-state files for 2015-2024 were
+                downloaded (their caches were not on this machine); Kansas needed 2024 only.
+                Reviewed against the committed tables:
+                  - Main-file rows for 2015-2023 are identical in all five states (zero value
+                    differences; KS 64,486 rows, CO 27,913, MO 90,525, NE 46,858, OK 45,245).
+                    Everything that changed is the added aux rows and the 2024 year.
+                  - Statewide jobs, 2023 -> 2024 (main + aux): KS 1,408,766 -> 1,426,176;
+                    CO 2,806,464 -> 2,784,211; MO 2,863,992 -> 2,890,795; NE 998,142 ->
+                    1,012,017; OK 1,640,586 -> 1,654,699. Share held by out-of-state residents
+                    in 2024: KS 11%, MO 8%, NE 7%, OK 3%, CO 2%.
+                  - Metro page, section 9, published (2023, in-state residents) -> rebuilt
+                    (2024, all residents): Kansas City 915,954 -> 1,136,820 jobs (Kansas side
+                    388,342 -> 509,559, Missouri side 527,612 -> 627,261), share held by area
+                    residents 85.7%; Wichita 292,091 -> 306,254; Topeka 113,173 -> 119,135;
+                    Lawrence 48,403 -> 51,918; Manhattan 47,307 -> 49,865. Most of each
+                    increase is the change in who is counted, not growth from 2023 to 2024.
+Page changes:   Metro area page, section 9: one-state areas read "Jobs located here, 2024";
+                areas across a state line show each side and, for the first time, whole-area
+                totals and the share held by area residents; the warning that state-line
+                commuters are not counted no longer appears; the source line names the job
+                universe. A page whose states disagree on coverage shows a notice in place of
+                figures. Full Explorer, Local Action: the county commute panel now appears for
+                Colorado, Missouri, Nebraska and Oklahoma (their older tables lacked the
+                coverage flag the panel requires), and its subtitle and caption follow the
+                table's coverage and job universe.
+Not changed:    the Kansas county commute panel. The app serves it from adopted release
+                20261130T222240_ccacf6e7 (2023, primary jobs). Advancing it to 2024 means
+                staging a new release from 2024 evidence, a separate adoption decision. Until
+                then Kansas's county panel (2023, primary jobs) and metro page (2024, all jobs)
+                differ in year and job universe; each says which it is.
+Validation:     412 tests pass and 4 skip; scripts/validate_outputs.py passes for each of the
+                five states and for Kansas with --pressure; scripts/audit_cache_freshness.py
+                reads lodes as VINTAGE-KEYED, requested 2015-2024, on file 2015-2024.
+                Checked in a local run of the app: Kansas City and Wichita metro pages and
+                Missouri's county commute panel.
+Pending:        Chris's approval to commit and publish; hosted check afterwards.

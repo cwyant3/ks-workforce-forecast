@@ -6,13 +6,41 @@ complete inbound metrics, but complete resident outbound needs every destination
 state (including its auxiliary file). Missing partitions are never zero filled.
 """
 from pathlib import Path
+import datetime as _dt
 import gzip
 import io
 import json
 import requests
 import pandas as pd
 
-LODES_YEARS = list(range(2015, 2024))
+LODES_START_YEAR = 2015
+
+
+def default_lodes_years(today=None):
+    """Years to request: 2015 through two years before the current calendar year.
+
+    Census has published data year Y late in year Y+2: 2022 on 2024-11-19, 2023
+    on 2025-12-03, 2024 on 2026-10-14. Asking for Y-2 from January is early; a
+    year that is not out yet is skipped by fetch_lodes (see
+    _in_publication_window), so the early ask costs one 404 per partition.
+
+    Computed, not a literal list. LODES_YEARS = list(range(2015, 2024)) held
+    this layer at 2023 after 2024 was published, the same frozen-year-list
+    defect ACS, CBP, JOLTS, QCEW and OES had. run_forecast.py passes no years,
+    so this default alone decides the layer's vintage.
+    """
+    year = (today or _dt.date.today()).year
+    return list(range(LODES_START_YEAR, year - 1))
+
+
+def _in_publication_window(year, today=None):
+    """True if `year` could legitimately be unpublished today: the two newest data years asked for."""
+    return year >= (today or _dt.date.today()).year - 3
+
+
+# Kept as a module attribute because scripts/audit_cache_freshness.py reads it
+# by name to cross-check requested years against the years in data/outputs/.
+LODES_YEARS = default_lodes_years()
 LODES_BASE = 'https://lehd.ces.census.gov/data/lodes/LODES8'
 FIPS_TO_ABBR = dict(zip('01 02 04 05 06 08 09 10 11 12 13 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 44 45 46 47 48 49 50 51 53 54 55 56'.split(), 'al ak az ar ca co ct de dc fl ga hi id il in ia ks ky la me md ma mi mn ms mo mt ne nv nh nj nm ny nc nd oh ok or pa ri sc sd tn tx ut vt va wa wv wi wy'.split()))
 _HTTP_HEADERS = {'User-Agent': 'workforce-forecast/2.0 public aggregate research'}
@@ -77,7 +105,7 @@ def fetch_lodes_scoped(destination_states, years, cache_dir, job_type='JT01', pa
                 url=_od_url(_state_abbr(sf),year,job_type,part)
                 raw=root/url.rsplit('/',1)[-1]
                 cache=root/f'county_v2_{sf}_{part}_{job_type}_{year}.parquet'
-                status='published'; error=''
+                status='published'; error=''; http_status=None
                 try:
                     if cache.exists():
                         frame=pd.read_parquet(cache)
@@ -92,11 +120,12 @@ def fetch_lodes_scoped(destination_states, years, cache_dir, job_type='JT01', pa
                     frames.append(frame)
                 except (requests.RequestException, OSError) as exc:
                     status='access_failed'; error=f'{type(exc).__name__}: {exc}'
+                    http_status=getattr(getattr(exc,'response',None),'status_code',None)
                 except ValueError as exc:
                     # The partition was retrieved but failed validation (bad geocodes,
                     # wrong home state). That is not an access problem.
                     status='cannot_compute'; error=f'{type(exc).__name__}: {exc}'
-                coverage.append(dict(destination_state=sf,year=year,partition=part,job_type=job_type,availability_status=status,source_url=url,quality_note=error))
+                coverage.append(dict(destination_state=sf,year=year,partition=part,job_type=job_type,availability_status=status,source_url=url,quality_note=error,http_status=http_status))
     cov=pd.DataFrame(coverage)
     flows=pd.concat(frames,ignore_index=True) if frames else pd.DataFrame(columns=FLOW_COLUMNS)
     if not flows.empty:
@@ -111,11 +140,36 @@ def fetch_lodes_scoped(destination_states, years, cache_dir, job_type='JT01', pa
     return flows.reset_index(drop=True),cov
 
 
+def keep_complete_years(flows, coverage, today=None):
+    """Drop a year Census has not published yet; refuse every other gap.
+
+    fetch_lodes_scoped records a partition it could not use and carries on,
+    which suits a caller that reads the coverage table. The published layer
+    has no such reader, so a silent gap would shrink its history or leave its
+    newest year half built. A year is dropped, with a printed note, only when
+    every partition that failed for it returned HTTP 404 and it is inside the
+    publication window. Anything else (a 404 on an older year, a timeout, a
+    partition that failed validation because the file layout changed) raises.
+    """
+    failed=coverage.loc[coverage.availability_status.ne('published')]
+    not_yet=[]
+    for year,rows in failed.groupby('year'):
+        unpublished=rows.availability_status.eq('access_failed').all() and rows.http_status.eq(404).all()
+        if unpublished and _in_publication_window(int(year),today):
+            not_yet.append(int(year)); continue
+        detail='; '.join(f'{r.destination_state} {r.partition}: {r.availability_status} ({r.quality_note})' for r in rows.itertuples())
+        raise RuntimeError(f'LODES {int(year)} could not be read completely, so the commuting layer was not built: {detail}')
+    if not_yet:
+        print(f"    LODES {', '.join(map(str,not_yet))} not published yet (404) — skipping")
+        flows=flows.loc[~flows.year.isin(not_yet)].reset_index(drop=True)
+    return flows
+
+
 def fetch_lodes(state_fips='20', years=None, cache_dir=None, job_type='JT00'):
     """Legacy inbound entry point retains JT00 meaning, now includes main and aux."""
     if cache_dir is None: raise ValueError('cache_dir is required')
-    flows,_=fetch_lodes_scoped([state_fips],years or LODES_YEARS,cache_dir,job_type)
-    return flows
+    flows,coverage=fetch_lodes_scoped([state_fips],years or default_lodes_years(),cache_dir,job_type)
+    return keep_complete_years(flows,coverage)
 
 
 def compute_commute_metrics(lodes_df,state_fips='20',top_n_feeders=3):

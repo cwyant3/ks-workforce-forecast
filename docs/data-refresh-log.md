@@ -2621,3 +2621,68 @@ Decision: Chris, in session on 2026-11-30: "Publish both". Commit 73e9e9e fast-f
 Decision: Chris, in session on 2026-11-30: "Yes, rename them". The Full Explorer heading, the no-data heading and the two handoff downloads were built as "{State} Workforce Dashboard" and were missed by the first rename. They now read "WSU Tech Strategic Workforce Partnership Dashboard · {State}", from one constant, DASHBOARD_NAME, that the browser tab title also uses. tests/test_dashboard_name.py checks the source and the rendered Full Explorer heading.
 Checked: 364 tests pass and 3 skip in a worktree without the local-only caches. No data, model or release change.
 Pending: Chris's approval to publish; hosted check afterwards.
+
+## [2026-12-02] JOLTS | refreshed
+Vintage before: jolts.parquet newest reference month 2026-08 (4,340 rows);
+                jolts_vacancy_rates.parquet complete years through 2025
+Vintage after:  jolts.parquet newest reference month **2026-10** (4,402 rows; +62 =
+                31 rows each for 2026-09 and 2026-10). Two months adopted in one run,
+                because the 2026-11-02 fire landed a day before the September release.
+                jolts_vacancy_rates.parquet content unchanged (66 rows, newest year
+                2025): it is an annual table and 2026 has 10 of 12 months, so
+                `complete_years()` excluded it, as logged by the run.
+Checked:        WebSearch 2026-12-02 (bls.gov not fetched directly, 403). The BLS
+                release page bls.gov/news.release/jolts.nr0.htm is titled "2026 M10
+                Results"; October 2026 published 2026-12-01 10:00 ET as scheduled
+                (openings about 7.7M, rate 4.6%). September 2026 published 2026-11-03
+                (archive jolts_11032026.htm; openings 7.5M, rate 4.5%). Next release
+                (Nov 2026 data) is reported as 2027-01-05 by a search summary; not
+                read off the BLS schedule page directly [VERIFY].
+                Ran `python refresh_dashboard.py --sources jolts --states 20`, exit 0;
+                jolts_cache cleared (1 entry) and re-fetched live, 31 series 2015-2026.
+Outputs changed: `git status --short` lists 28 modified data/outputs parquets. Content-
+                diffed each against HEAD with pandas `.equals`:
+                  - 19 identical in content (bytes only), including
+                    jolts_vacancy_rates.parquet.
+                  - jolts.parquet: the intended change. Besides the 62 new rows, 28 of
+                    the 31 rows for 2026-08 were revised by BLS (normal one-month
+                    revision); no row before 2026-08 changed.
+                  - **8 per-state Kansas parquets changed in content. This is the
+                    unexpected movement the routine asks to be called out:**
+                    acs_combined_s20 (37 -> 171 columns), lodes_s20 (64,486 x 5 ->
+                    166,488 x 10), commute_metrics_s20 and commute_snapshot_s20
+                    (10 -> 16 columns), participation_s20 (18 -> 23),
+                    projections_effective_s20 (29 -> 37), sector_projections_s20
+                    (14 -> 18), state_sector_projection_s20 (11 -> 15, shared columns
+                    unchanged). No column was dropped anywhere. Values in shared
+                    columns moved too: joined on county and year,
+                    projections_effective_s20 p50 differs on all 1,050 rows (mean
+                    6.1%), eff_p50 on 1,049 (mean 10.5%); the statewide eff_p50 sum
+                    for 2035 reads 1,358,641 against 1,286,732 in HEAD.
+                Pre-existing and not touched by this run:
+                docs/data-source-release-calendar.md (M) and the untracked
+                data/pressure_releases/20261112T153853_8dea1cff/.
+Validation:     pass. 367 unit tests passed; "Output validation passed."; "REFRESH
+                COMPLETE — 1 state(s) regenerated and validated."
+Notes:          **Commit only data/outputs/jolts.parquet from this run.** That is the
+                whole JOLTS change. Do not use `git add -A data/`.
+
+                The 8 Kansas files did not move because of JOLTS. My reading, not
+                confirmed: the copies in HEAD were last committed on 2026-09-03
+                (9d29cdc), before the November pipeline commits (8545ed9, 7f9e542,
+                0d806d5: participation method, LODES coverage and outbound commuting,
+                the youth update). `--sources jolts` still runs `run_forecast.py
+                --all`, so this run regenerated them under the current code for
+                Kansas only. Committing them would publish a changed Kansas forecast
+                nobody has reviewed and leave the other four states on the older
+                layout. They can be put back with `git checkout -- <file>`; I left
+                them in place because the routine says not to attempt fixes. A human
+                should decide whether these committed files are meant to trail the
+                code, and whether the app still reads them now that pressure
+                releases exist.
+
+                The refresh driver also reported KDOL labor force as STALE 78d
+                (kdol_cache/labforce__99999999.xlsx). That belongs to the
+                ks-refresh-kdol-labforce routine and needs a manual KLIC export.
+
+                NOT COMMITTED, per routine rules.

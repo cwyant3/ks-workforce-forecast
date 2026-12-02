@@ -451,7 +451,7 @@ hand into the right cache folder, then parsed by the scripts in `scripts/`:
 
 | Source | Place the file at | From |
 |--------|-------------------|------|
-| KDOL labor force | `data/kdol_cache/labforce__99999999.xls` or `.xlsx` | KLIC report builder (`klic.dol.ks.gov`) |
+| KDOL labor force | `data/kdol_cache/labforce__99999999.xls`, `.xlsx` or `.csv` | KLIC (`klic.dol.ks.gov`), Local Area Unemployment Statistics (LAUS) |
 | SSA disability | `data/ssa_cache/oasdi_sc{YY}.xlsx` (e.g. `oasdi_sc25.xlsx`) | SSA Policy Statistics (OASDI-SC) |
 | BLS national projections | `data/bls_proj_cache/bls_proj_national_{base}_{proj}.xlsx` (e.g. `bls_proj_national_2025_2035.xlsx`) | BLS Employment Projections |
 | KS projections (3 workbooks) | `data/kdol_proj/*.xlsx` (published filenames) | KDOL LMIS |

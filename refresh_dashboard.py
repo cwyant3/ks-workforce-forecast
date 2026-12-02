@@ -130,6 +130,11 @@ KLIC_OUTLOOK_URL = ("https://klic.dol.ks.gov/vosnet/gsipub/documentView.aspx"
 KLIC_DEMAND_URL = ("https://klic.dol.ks.gov/vosnet/gsipub/documentView.aspx"
                    "?docid=403")                            # Occ. Employment Demand
 
+# Every suffix KLIC saves the labor force export under. Named suffixes, not a
+# bare "labforce__*.*", so a half-written browser download (.crdownload, .part)
+# can never be picked as the newest export.
+KDOL_LABFORCE_GLOBS = ("kdol_cache/labforce__*.xls*", "kdol_cache/labforce__*.csv")
+
 MANUAL_SOURCES = {
     # KDOL labor force export from KLIC's Telerik report builder (HTML-as-.xls).
     # NOTE: This REPLACES the abandoned "KDOL UI claims" source. KDOL does not
@@ -137,11 +142,11 @@ MANUAL_SOURCES = {
     # docstring); fetch_kdol_ui.py is a dead path that returns empty. The labor
     # force file is the dataset that actually feeds the dashboard's pulse layer.
     "KDOL labor force": {
-        # KLIC exports this either as HTML-as-.xls (Telerik report builder) or as
-        # a real .xlsx. Glob both: the filename carries a fixed 99999999 sentinel
-        # rather than a vintage, so the newest download is whichever file was
-        # written last — see the mtime pick in refresh_state().
-        "glob": "kdol_cache/labforce__*.xls*",
+        # KLIC exports this as HTML-as-.xls (Telerik report builder), as a real
+        # .xlsx, or as .csv. Glob all three: the filename carries a fixed
+        # 99999999 sentinel rather than a vintage, so the newest download is
+        # whichever file was written last — see the mtime pick in refresh_state().
+        "glob": KDOL_LABFORCE_GLOBS,
         "glob_by": "mtime",
         "url": "https://klic.dol.ks.gov/",
         # KDOL publishes the KS labor report monthly (3rd Friday). A single
@@ -259,19 +264,30 @@ def _resolve_source_files(meta: dict) -> list[str]:
     match by name wins, since KDOL's vintage codes sort chronologically
     (202201002032 < 202501002035). An entry whose filename does NOT encode a
     vintage sets "glob_by": "mtime" instead, so the most recently downloaded
-    file wins regardless of extension. An unmatched glob is returned as-is so it
-    reports MISSING rather than silently passing.
+    file wins regardless of extension. A "glob" may be one pattern or several
+    (one source saved under more than one suffix). An unmatched glob is returned
+    as-is so it reports MISSING rather than silently passing.
     """
     rels = list(meta.get("files", []))
     pattern = meta.get("glob")
     if pattern:
+        patterns = _as_patterns(pattern)
         key = (lambda p: p.stat().st_mtime) if meta.get("glob_by") == "mtime" else None
-        matches = sorted(DATA_DIR.glob(pattern), key=key)
+        matches = sorted(_glob_all(patterns), key=key)
         # Must stay DATA_DIR-relative (not just .name) so globs that reach into a
         # subdirectory still resolve when re-joined to DATA_DIR.
         rels.append(matches[-1].relative_to(DATA_DIR).as_posix()
-                    if matches else pattern)
+                    if matches else patterns[0])
     return rels
+
+
+def _as_patterns(pattern) -> tuple[str, ...]:
+    return (pattern,) if isinstance(pattern, str) else tuple(pattern)
+
+
+def _glob_all(patterns) -> list[Path]:
+    """Every DATA_DIR file matching any of `patterns`, each file once."""
+    return list({p for pattern in _as_patterns(patterns) for p in DATA_DIR.glob(pattern)})
 
 
 def newest_glob(pattern: str) -> Path | None:
@@ -280,15 +296,15 @@ def newest_glob(pattern: str) -> Path | None:
     return matches[-1] if matches else None
 
 
-def newest_by_mtime(pattern: str) -> Path | None:
+def newest_by_mtime(pattern) -> Path | None:
     """Most recently modified DATA_DIR file matching `pattern`, or None.
 
-    For sources whose filename carries no vintage (KDOL's labor force export
-    uses a fixed 99999999 sentinel), download time is the only ordering
-    available — and it must not be confused by the extension, since KLIC emits
-    both .xls and .xlsx for the same report.
+    `pattern` is one glob or several. For sources whose filename carries no
+    vintage (KDOL's labor force export uses a fixed 99999999 sentinel),
+    download time is the only ordering available — and it must not be confused
+    by the extension, since KLIC emits .xls, .xlsx and .csv for the same report.
     """
-    matches = sorted(DATA_DIR.glob(pattern), key=lambda p: p.stat().st_mtime)
+    matches = sorted(_glob_all(pattern), key=lambda p: p.stat().st_mtime)
     return matches[-1] if matches else None
 
 
@@ -485,11 +501,11 @@ def refresh_state(state: str, sims: int) -> int:
     # KDOL labor-force outputs — the parser is standalone. A missing export is a
     # warning, not a failure (outputs persist from the prior run).
     if state.zfill(2) == "20":
-        # KLIC exports either HTML-as-.xls or a real .xlsx and the filename
+        # KLIC exports HTML-as-.xls, a real .xlsx or .csv and the filename
         # carries no vintage, so take whichever was downloaded most recently
         # rather than pinning an extension. The parser detects the format by
-        # content, so either one is fine from here.
-        labforce_src = newest_by_mtime("kdol_cache/labforce__*.xls*")
+        # content, so any of them is fine from here.
+        labforce_src = newest_by_mtime(KDOL_LABFORCE_GLOBS)
         if labforce_src is not None:
             print(f"\n=== Parsing KDOL labor force export ({labforce_src.name}) ===")
             lf = subprocess.run(
@@ -503,7 +519,7 @@ def refresh_state(state: str, sims: int) -> int:
         else:
             print("\n=== KDOL labor force export MISSING — skipping parse ===")
             print(f"     Re-export from {MANUAL_SOURCES['KDOL labor force']['url']} "
-                  f"into data/kdol_cache/ (labforce__*.xls or .xlsx)")
+                  f"into data/kdol_cache/ (labforce__*.xls, .xlsx or .csv)")
 
         # KDOL industry + occupational projections (KS-only, same Telerik
         # HTML-as-.xls family as the labor force export). run_forecast.py does

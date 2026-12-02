@@ -1,8 +1,8 @@
 """
 parse_manual_kdol_labforce.py
-Parse the KDOL LMIS labor force file. KLIC exports this two ways and BOTH are
+Parse the KDOL LMIS labor force file. KLIC exports this three ways and ALL are
 accepted (detected by content, not extension): the Telerik report builder's
-HTML-as-.xls, and the newer real .xlsx. In KLIC this report lives under LAUS —
+HTML-as-.xls, a real .xlsx, and .csv. In KLIC this report lives under LAUS —
 KDOL is Kansas's LAUS partner agency, so these ARE the state's LAUS estimates,
 published monthly rather than on the BLS annual county schedule. This is NOT the
 UI claims dataset originally
@@ -42,28 +42,49 @@ _NUMERIC_COLS    = ["Laborforce", "Emplab", "Unemp", "Unemprate",
                     "Clfprate", "Emppopratio"]
 
 
+_REQUIRED_COLS   = ["Areaname", "Area", "Areatype", "Stfips", "Periodyear",
+                    "Period", *_NUMERIC_COLS]
+
+
 def _read_kdol_export(path: Path) -> pd.DataFrame:
-    """Read the KDOL labor force export from either format KLIC emits.
+    """Read the KDOL labor force export from any format KLIC emits.
 
     KLIC's Telerik report builder exports HTML-as-.xls: a bare <table> whose
     header sits in <td> cells, so pandas does not recognize it as a header row
-    and it arrives as data row 0. KLIC's newer "export to Excel" path emits a
-    real .xlsx with a proper header on a sheet named "Data". Same 23 columns
-    either way, so detect by content (a real xlsx is a zip) rather than by
-    extension — the file is often saved under whichever suffix the browser
-    offered.
+    and it arrives as data row 0. KLIC's "export to Excel" path emits a real
+    .xlsx with a proper header on a sheet named "Data", and its CSV download
+    (first seen 2026-12-02) carries the same header as plain text. Same 23
+    columns every way, so detect by content (a real xlsx is a zip, the HTML
+    export opens with a tag) rather than by extension — the file is often
+    saved under whichever suffix the browser offered.
     """
-    is_xlsx = path.open("rb").read(2) == b"PK"
-    if is_xlsx:
+    with path.open("rb") as handle:
+        head = handle.read(512)
+    if head[:2] == b"PK":
         return pd.read_excel(path, sheet_name=0)
+    if head.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(b"<"):
+        raw = pd.read_html(path)[0]
+        raw.columns = [str(c).strip() for c in raw.iloc[0]]
+        return raw.iloc[1:].reset_index(drop=True)
 
-    raw = pd.read_html(path)[0]
-    raw.columns = [str(c).strip() for c in raw.iloc[0]]
-    return raw.iloc[1:].reset_index(drop=True)
+    raw = pd.read_csv(path, encoding="utf-8-sig")
+    raw.columns = [str(c).strip() for c in raw.columns]
+    return raw
 
 
 def parse_kdol_labforce(xls_path: Path, state_fips: str = "20") -> pd.DataFrame:
     raw = _read_kdol_export(Path(xls_path))
+
+    # A file that is not this report (a different KLIC table, a bls.gov
+    # download) must fail here by name. Left alone it either dies on an
+    # unrelated KeyError or, worse, parses to empty county and state tables.
+    missing = [c for c in _REQUIRED_COLS if c not in raw.columns]
+    if missing:
+        raise ValueError(
+            f"{Path(xls_path).name} is not the KDOL labor force export: "
+            f"missing column(s) {missing}. Expected KLIC's LAUS labor force "
+            f"report with its 23-column layout."
+        )
 
     # Normalize the code columns to zero-padded strings. The HTML export yields
     # strings ("04"); the .xlsx export yields integers (4). Without this the

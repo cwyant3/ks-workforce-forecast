@@ -2686,3 +2686,61 @@ Notes:          **Commit only data/outputs/jolts.parquet from this run.** That i
                 ks-refresh-kdol-labforce routine and needs a manual KLIC export.
 
                 NOT COMMITTED, per routine rules.
+
+## [2026-12-02] JOLTS | review of the run above; JOLTS table committed alone
+Decision: Chris, in session on 2026-12-02: "Yes, JOLTS only". Commit ee3cc86 holds jolts.parquet and the entry above. The 27 other rewritten tables were put back to their committed versions.
+Reviewed by content before the restore, which answers the question the entry above left open:
+  - projections_effective_s20, sector_projections_s20 and state_sector_projection_s20 came out identical to adopted release 20261130T222240_ccacf6e7, and participation_s20 matched it on every shared value (one added column, effective_labor_force_moe). The app reads these from the release folder, so the copies in data/outputs are September leftovers it does not serve. The 1,358,641 against 1,286,732 statewide difference is against those leftovers, not against anything published.
+  - commute_snapshot_s20 regenerated as all jobs (JT00) where the release holds primary jobs (JT01). The app serves the release copy.
+  - acs_combined_s20 (134 added margin-of-error and method columns; existing values unchanged apart from acs_lf_schema_version) and commute_metrics_s20 are not read by the app.
+  - **lodes_s20 is the one that would have changed the hosted app.** The regenerated table adds the aux partition (workers who live outside Kansas): 166,488 rows against 64,486, 2023 jobs 1,408,766 against 1,248,210. The other four states' tables are main-only, and section 9 of the metro area page labels its figures "held by in-state residents". Kansas side of Kansas City would read 504,257 against 388,342 while the Missouri side stayed at 527,612; Wichita 300,232 against 292,091. The state-line warning would also disappear. No test checks this. Adopting cross-state commuting needs all five states rebuilt together and the page wording revised.
+Checked: scripts/build_metro_ranges.py --check 20 29 08 31 40 reproduced every state and the three cross-state areas with the regenerated files in place; scripts/validate_outputs.py --state 20 --pressure passes after the restore.
+Still open: `--sources <name>` reruns the whole Kansas forecast, so every single-source routine run rewrites these tables again. Until that changes, commit only the named source's table.
+
+## [2026-12-02] KDOL labor force | refreshed
+Vintage before: monthly through 2026-07 (labforce__99999999.xlsx, downloaded 2026-09-15);
+                kdol_labforce_county_recent_s20.parquet window 2024-08..2026-07
+Vintage after:  monthly through **2026-10** (labforce__99999999.csv, downloaded by Chris
+                2026-12-02 09:35 from KLIC's Local Area Unemployment Statistics report).
+                Recent window 2024-11..2026-10, 105 counties, 24 months, 2,520 rows.
+                County table 49,875 -> 50,190 rows (+315 = 105 counties x 3 months);
+                state table 1,264 -> 1,270 (+6 = adjusted and unadjusted x 3 months).
+Checked:        **The export arrived as a CSV, which neither the driver nor the parser
+                accepted.** The driver globbed labforce__*.xls* and would have gone on
+                reporting the September workbook as the newest file; the parser tried
+                the HTML reader on anything that was not a zip. The CSV has the same 23
+                columns as the workbook. Both now accept it (see Code below).
+                Parsed to a scratch folder first and compared with the tables on file:
+                same columns and types; no row removed from the county or state table;
+                the only revised values are for 2026-07 (73 county labor force values,
+                largest change 184; state labor force by 235), which is the normal
+                revision of the last month held. One row per area, period and
+                adjustment. Labor force equals employed plus unemployed on every row
+                of the recent window. Unemployment rates range 1.9 to 7.8.
+                October 2026 is marked preliminary for all 105 counties and the state.
+                Statewide, seasonally adjusted, 2026-10: labor force 1,547,624,
+                employed 1,487,080, unemployed 60,544, rate 3.9%.
+                October 2025 is empty for every county and the state, in this export
+                and in the one it replaces. Not caused by this run; consistent with the
+                2025-10-01 to 11-12 appropriations lapse [VERIFY against KDOL].
+Outputs changed: the three kdol_labforce_*_s20.parquet tables only. The parser was run on
+                its own (scripts/parse_manual_kdol_labforce.py), not through
+                refresh_dashboard.py, so the forecast was not rerun and no other table
+                was touched.
+Code:           scripts/parse_manual_kdol_labforce.py reads a CSV export and refuses, by
+                name, a file that lacks the report's columns. refresh_dashboard.py
+                picks the newest export among .xls, .xlsx and .csv (named suffixes, so
+                a half-written browser download is never picked).
+                tests/test_kdol_labforce_formats.py covers the formats, the refusal
+                and the pick. The HTML case is skipped on this machine: pandas needs
+                lxml for it and the environment does not have it, so the May 2026
+                HTML-as-.xls export could not be parsed here either.
+Validation:     371 tests pass and 4 skip; scripts/validate_outputs.py --state 20
+                --pressure passes. Run in a worktree on branch fix/kdol-labforce-csv.
+Notes:          Not read off KDOL's release page: whether November 2026 is already out
+                (expected by the 3rd-Friday cadence on 2026-12-18). The routine's own
+                instructions and docs/data-source-release-calendar.md still say
+                ".xls or .xlsx"; the calendar has an uncommitted edit in the main
+                checkout, so it was left alone here.
+                Not published: the hosted app shows this layer only after the branch
+                is merged and pushed.

@@ -2861,3 +2861,52 @@ Pending: hosted verification after publication.
 
 ## [2026-12-02] verification | Release 20261202T180748_1326de40 confirmed on the hosted app
 Commit 7ad1966 pushed without force to feat/cognitive-layer, main and master at about 18:18 UTC, after 421 tests passed and 1 skipped in the main checkout and the active release validated there. The hosted app still showed the 2023 figures about three minutes after the push and the 2024 figures about six minutes after it. Workforce Outlook, Sedgwick County, "Where workers commute from": the caption reads "LODES 2024 primary jobs" and primary jobs at workplaces read 248,246, the release's value. "Where residents work": the caption reads "LODES 2024 primary jobs by home county". No "LODES 2023" label remains on the page and no error is shown. Read from the page structure; no screenshot. Not checked on the hosted app: other counties, the County Brief and Full Explorer copies of the section, the Data tab's release listing, phone widths.
+
+## [2026-12-03] QCEW | no-op
+Vintage before: annual averages 2015-2025; sector base_year 2025 in all five
+                sector_projections_s{08,20,29,31,40}.parquet; qcew_cache holds
+                s{fips}_2015..2025 (5 states x 11 years = 55 files)
+Vintage after:  unchanged
+Checked:        (1) Quarterly: WebSearch confirms BLS scheduled the Q2 2026 release for
+                2026-12-02 10:00 ET (per the Q1 2026 release, cewqtr_08282026). The
+                Q2 release document itself was not returned by search, so it is not
+                independently confirmed as published. That doesn't change the outcome,
+                because this layer reads the ANNUAL file, not the quarterly one.
+                (2) Annual ZIP probe of data.bls.gov (HEAD): 2025_annual_by_area.zip ->
+                200 (114,997,862 B, same size as at adoption 2026-09-03);
+                2026_annual_by_area.zip -> 404. No newer annual vintage exists.
+Outputs changed: none (cache not cleared, pipeline not run). git status --short shows
+                only the pre-existing untracked data/pressure_releases/20261112T153853_8dea1cff/
+Validation:     n/a (no refresh attempted)
+Notes:          The sector baseline year did not move; it is still 2025. The 2026 annual
+                averages should arrive with the Q4 2026 release, around June 2027
+                (BLS still lists that date as TBD). The next run that can move this
+                layer is the June 2027 window.
+
+## [2026-12-04] LAUS (county) | no-op
+Vintage before: annual averages (M13) 2015-2025; laus_s20.parquet max year 2025
+Vintage after:  unchanged
+Checked:        WebSearch (bls.gov not fetched directly, 403): the September 2026
+                Metropolitan Area Employment and Unemployment release was scheduled
+                for 2026-10-28; the state-level October 2026 release came out
+                2026-11-20; the BLS metro schedule lists the next metro release for
+                2026-12-30. Search did not confirm whether an October 2026 metro
+                release was published (BLS skipped the October 2025 metro release).
+                Either way no usable vintage exists: the layer consumes annual
+                averages (M13), and the 2026 annual average needs December 2026
+                data, so it cannot publish before early 2027.
+Outputs changed: none from this run (cache not cleared, pipeline not run).
+                git status --short before the entry: ` M docs/data-refresh-log.md`
+                (the uncommitted 2026-12-03 QCEW entry) and untracked
+                data/pressure_releases/20261112T153853_8dea1cff/
+Validation:     n/a (no refresh attempted)
+Notes:          No LAUS entry exists for the 2026-11-04 firing because that run never
+                started: the scheduler's run history for ks-refresh-laus has sessions
+                on 2026-09-04, 2026-10-04 and 2026-12-04 only. The other two 07:00
+                tasks (vault ingestion, private project ingestions) also have no
+                session on 2026-11-04. The app was up later that day (the 21:00
+                FDE sync caught up at 15:58 UTC) but did not catch up the morning
+                tasks, and nothing caught up the LAUS run afterwards. No data was
+                lost: a November run would also have been a no-op, since the 2026
+                annual average is not yet published. Monthly runs will keep
+                returning no-op until it publishes (early 2027).

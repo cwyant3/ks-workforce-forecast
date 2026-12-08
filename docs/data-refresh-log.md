@@ -2935,3 +2935,30 @@ Notes:          The Skills tab appears in Full Explorer and Executive Narrative 
                 remain drafts for faculty and employer review, and the bundle-to-pay link
                 still needs posting salary data. Methods: docs/skills-layer.md. Release
                 watch: fetch_onet.py warns when a release newer than 31.0 is listed.
+
+## [2026-12-08] Skills career ladder | published (method and presentation change; no data change)
+Vintage before: O*NET 31.0 layer as published in b475408 (fixed electrician ladder only)
+Vintage after:  same data; Career ladder view gains "Build into a chosen career" (feeder
+                careers for any rated O*NET occupation); the electrician ladder becomes
+                the "Worked example" mode
+Checked:        rules per Chris, 2026-12-08: critical skills = important and distinctive,
+                top 12 to 20; O*NET related occupations first; feeder = same or lower Job
+                Zone, lower Kansas OEWS median pay, mean level gap of at least 0.3; related
+                jobs sorted by tier (Primary-Short, Primary-Long, Supplemental), then
+                coverage; skill-overlap fill-ins at 75% coverage or more
+Outputs changed: commits 04f0e63 and ab73fe7 changed skill_tools.py, dashboard/skills_tab.py,
+                tests and docs/skills-layer.md only. Pressure release
+                20261202T180748_1326de40 and all data tables unchanged.
+Validation:     pass. validate_outputs.py --state 20 --pressure passed; pytest 448 passed,
+                4 skipped (fresh --basetemp) at ab73fe7; view checked locally. Hosted check:
+                origin feat/cognitive-layer, main and master fast-forwarded 7a63047 ->
+                ab73fe7 on Chris's word; the first load after the push returned HTTP 502
+                while the app restarted, then loaded. Full Explorer > Skills > Career
+                ladder shows 43 feeders and 6 skill-overlap feeders for the default career
+                (49-2094.00), led by Robotics Technicians, Broadcast Technicians and
+                Electrical and Electronic Engineering Technologists, matching the local
+                run; checked at desktop and 375px widths.
+Notes:          Chris reviewed the registered nurse list (asked for the tier sort; LPN now
+                leads) and chose to keep Robotics Technicians in the automation feeder
+                list. The 0.3 gap, 75% fill-in coverage and floor of 5 critical skills
+                are analyst choices still open for review. Methods: docs/skills-layer.md.

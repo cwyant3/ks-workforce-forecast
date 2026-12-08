@@ -703,8 +703,9 @@ def render_feeders():
     zone = "a lower Job Zone" if strict else "the same or a lower Job Zone"
     st.caption(_md(f"Starting point: occupations O\\*NET lists as related to the target, or that list it. A feeder is "
                    f"in {zone}, pays less in Kansas, and is on average at least {stl.FEEDER_GAP_MIN} O\\*NET level "
-                   "points below the target across the critical skills. Sorted by how much of the target's "
-                   "critical-skill profile it already covers."))
+                   "points below the target across the critical skills. Sorted by O\\*NET tier (Primary-Short, "
+                   "then Primary-Long, then Supplemental), then by how much of the target's critical-skill profile "
+                   "it already covers."))
     if feeders.empty:
         st.info("No related occupation passes the feeder rules for this career.")
     else:

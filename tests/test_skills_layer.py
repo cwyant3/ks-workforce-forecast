@@ -286,6 +286,16 @@ def test_feeders_follow_the_recorded_rules(space, ks_pay):
     assert (feeders.mean_gap >= stl.FEEDER_GAP_MIN).all()
 
 
+def test_related_jobs_sort_by_tier_then_coverage(space, ks_pay):
+    rel = space.feeders("29-1141.00", pay=ks_pay)["related"]
+    feeders = rel[rel.role.isin(stl.FEEDER_ROLES)]
+    tiers = feeders.tier.map(stl.TIER_ORDER)
+    assert tiers.is_monotonic_increasing
+    for _, g in feeders.groupby("tier"):
+        assert g.coverage.is_monotonic_decreasing
+    assert feeders.onet_code.iloc[0] == "29-2061.00"  # LPN leads the Primary-Short feeders
+
+
 def test_strict_job_zone_turns_same_zone_feeders_into_peers(space, ks_pay):
     loose = space.feeders("49-2094.00", pay=ks_pay)["related"].set_index("onet_code")
     strict = space.feeders("49-2094.00", pay=ks_pay, strict_zone=True)["related"].set_index("onet_code")

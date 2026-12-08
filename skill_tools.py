@@ -41,6 +41,8 @@ FEEDER_GAP_MIN = 0.3          # mean level shortfall across the critical skills,
 FILL_IN_MIN_COVERAGE = 0.75
 PAY_UNCHECKED = "Feeder, pay not checked"
 FEEDER_ROLES = ("Feeder", PAY_UNCHECKED)
+# Related occupations list by O*NET tier first, then coverage (Chris, 2026-12-08).
+TIER_ORDER = {"Primary-Short": 0, "Primary-Long": 1, "Supplemental": 2}
 # Generic technology terms that match nearly every occupation.
 TECH_STOPLIST = {"controllers", "email software", "microsoft office software", "web browser software",
                  "microsoft excel", "microsoft word", "microsoft outlook", "spreadsheet software",
@@ -325,7 +327,9 @@ class SkillSpace:
         related = classify(rel.merge(self.coverage(target, critical, list(rel.onet_code)), on="onet_code"))
         related = related[related.soc_code.ne(soc_t)]
         related["order"] = related.role.map({"Feeder": 0, PAY_UNCHECKED: 0, "Peer": 1, "Step beyond": 2})
-        related = related.sort_values(["order", "coverage"], ascending=[True, False]).drop(columns="order")
+        related["tier_order"] = related.tier.map(TIER_ORDER).fillna(len(TIER_ORDER))
+        related = related.sort_values(["order", "tier_order", "coverage"], ascending=[True, True, False]).drop(
+            columns=["order", "tier_order"])
 
         others = [c for c in self.IM.index if c != target and c not in set(rel.onet_code)]
         fill = classify(self.coverage(target, critical, others))

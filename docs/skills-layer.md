@@ -72,6 +72,9 @@ cohort and OEWS tables they rest on.
     Related occupations that fail are labelled Peer (about the same levels) or
     Step beyond (higher Job Zone or higher pay). Where Kansas publishes no pay,
     the role reads "Feeder, pay not checked".
+  - Within each role, related occupations sort by O*NET tier (Primary-Short,
+    then Primary-Long, then Supplemental), then by coverage (Chris, 2026-12-08).
+    Fill-ins have no tier and sort by coverage.
   - Fill-ins: occupations off the related list that pass the same rules and
     cover at least 75% (`FILL_IN_MIN_COVERAGE`) of the critical-skill profile,
     top 10, one per SOC. Skill overlap cannot see licensing barriers (registered

@@ -274,6 +274,7 @@ by hand (see [§8.4](#84-monthly-refresh-and-manual-sources)).
 | 11 | **KSDE / CCD** | K-12 enrollment via Urban Institute API | District→county | Youth-cohort update: single-grade ratios move ACS youth bands to the baseline year (never replaces ACS levels); outside Kansas fully virtual schools are left out | API (KS, MO, CO, NE, OK; grade-group trend file KS only) |
 | 12 | **BLS Projections** | BLS national + KS employment projections | Sector; national 2025–35, KS 2024–34 | Demand outlook (display only) | **Manual** |
 | 13 | **Projections Central** | DOL/ETA state occupation projections | State | Multi-state demand outlook | API |
+| 14 | **O\*NET® database** | USDOL/ETA O\*NET 31.0 (CC BY 4.0) + O\*NET-SOC 2019→SOC 2018 crosswalk; tools from the 30.2 archive | National occupation ratings | Skills tab: skill outlook, skills at risk, profiles, matcher, career ladder, program gap check (Kansas only). See [docs/skills-layer.md](docs/skills-layer.md) | Bulk ZIP (`fetch_onet.py` → `skill_profile.py`) |
 
 > **Note:** JOLTS is **national only** — there is no sub-state JOLTS series, so
 > the national supersector vacancy rate is shown as a proxy. BLS Projections are a

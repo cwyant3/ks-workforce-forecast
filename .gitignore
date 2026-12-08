@@ -24,6 +24,9 @@ data/ksde_cache/
 data/ssa_cache/
 data/bls_proj_cache/
 data/pc_cache/
+# O*NET release cache (regenerable) and the pinned 30.2 Tools Used download.
+data/onet_cache/
+data/onet_manual/
 
 # State ACS caches are regenerable — never tracked (dashboard reads outputs, not caches).
 data/acs_cache/acs5_*_s01.parquet

@@ -115,6 +115,10 @@ SOURCE_CACHES: dict[str, list[str]] = {
     "oes":            ["oes_cache"],
     "pc":             ["pc_cache"],
     "ksde":           ["ksde_cache"],     # opt-in; annual K-12 youth update
+    # O*NET database release (Kansas skills views). Not in ANNUAL_API_CACHES: a
+    # release changes only when fetch_onet.ONET_RELEASE is raised, so a routine
+    # refresh must not re-download an unchanged release.
+    "onet":           ["onet_cache"],
     # Manual downloads — no API cache to clear. Named so a routine can say what
     # it is refreshing, and so --sources rejects nothing a routine legitimately
     # passes. The manual parsers run on every non-dry-run invocation.
@@ -610,6 +614,20 @@ def refresh_state(state: str, sims: int, guard: OutputGuard | None = None) -> in
     if run.returncode != 0:
         print(f"\n!! run_forecast.py FAILED (exit {run.returncode}) — aborting before validation.")
         return run.returncode
+
+    # ── O*NET skill tables (Kansas skills tab) ────────────────────────────
+    # fetch_onet.py reuses its cache unless the onet source cleared it, and only
+    # warns when the O*NET Center lists a newer release than the pinned one.
+    # skill_profile.py rebuilds the committed O*NET tables and the Kansas OEWS
+    # pay percentiles. A failure leaves the existing tables in place.
+    if state.zfill(2) == "20":
+        for script in ("fetch_onet.py", "skill_profile.py"):
+            print(f"\n=== Running {script} ===")
+            proc = subprocess.run([sys.executable, script], cwd=str(BASE_DIR))
+            if proc.returncode != 0:
+                print(f"  !! {script} FAILED (exit {proc.returncode}) — "
+                      f"continuing; existing O*NET skill tables left intact.")
+                break
 
     # ── Keep the run inside its source's tables ───────────────────────────
     if guard is not None:

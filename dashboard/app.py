@@ -1290,9 +1290,9 @@ def main():
     # ── Tabs ──────────────────────────────────────────────────────────────
     detail_tabs_key = f"detail-tabs-{view_mode}"
     (tab_exec, tab_population, tab_available, tab_demand, tab_sector,
-     tab_local, tab_explorer, tab_data, tab_method) = st.tabs([
+     tab_local, tab_skills, tab_explorer, tab_data, tab_method) = st.tabs([
         "Executive Narrative", "Population", "Available Workforce", "Demand Pressure",
-        "Sector Exposure", "Local Action", "Explorer", "Data", "Methodology",
+        "Sector Exposure", "Local Action", "Skills", "Explorer", "Data", "Methodology",
     ], key=detail_tabs_key,
        default=st.session_state.get(detail_tabs_key, "Executive Narrative"),
        on_change="rerun")
@@ -1301,6 +1301,9 @@ def main():
     selected_fips5 = state_fips.zfill(2) + str(summary.loc[
         summary["county_name"].eq(selected_county), "county_fips"].iloc[0]).zfill(3)
     pressure = _pressure_table("pressure_observations.parquet") if pressure_enabled else pd.DataFrame()
+    with tab_skills:
+        from dashboard.skills_tab import render_skills
+        render_skills(state_fips, selected_fips5, selected_county)
     if pressure_enabled:
         with tab_exec:
             st.info("County evidence is available in Demand Pressure, Available Workforce and Local Action. "

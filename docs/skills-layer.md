@@ -55,6 +55,32 @@ cohort and OEWS tables they rest on.
   offshoot; the top rung is an order-free skill bundle from 17-3024.00, 17-3023.00
   and 49-9012.00 with the Kansas 75th percentile as the pay headline and the 90th
   as headroom. Thresholds and module sizing are placeholders for SME review.
+  The electrician ladder is now the "Worked example" mode of the Career ladder view.
+- **Career ladder: build into a chosen career** (`SkillSpace.feeders`). Decisions
+  (Chris, 2026-12-08):
+  - Critical skills are the target's important (3 or more) and distinctive skills,
+    top 12 to 20 (slider). Distinctive = ranked by the rating times the skill's
+    spread across occupations; skills that two-thirds or more of occupations rate
+    important (`common_skills`) are left out. The count is a cap: 44% of rated
+    occupations have fewer than 12 such skills, and below 5 (`CRITICAL_FLOOR`,
+    analyst choice) the view lists no feeders.
+  - O*NET related occupations are the starting point, in both directions (the
+    target lists it, or it lists the target).
+  - A feeder is in the same or a lower Job Zone (Chris confirmed same-or-lower
+    as the default, 2026-12-08; a toggle makes it strictly lower), pays less at the Kansas OEWS median, and has a weighted mean level
+    shortfall of at least 0.3 (`FEEDER_GAP_MIN`) across the critical skills.
+    Related occupations that fail are labelled Peer (about the same levels) or
+    Step beyond (higher Job Zone or higher pay). Where Kansas publishes no pay,
+    the role reads "Feeder, pay not checked".
+  - Fill-ins: occupations off the related list that pass the same rules and
+    cover at least 75% (`FILL_IN_MIN_COVERAGE`) of the critical-skill profile,
+    top 10, one per SOC. Skill overlap cannot see licensing barriers (registered
+    nurse fill-ins include coroners), so the view says to check them with
+    employers and faculty.
+  - Coverage = share of the target's critical-skill profile rated important in
+    the other occupation, each skill counted up to the target's level and
+    weighted by distinctiveness. The 0.3 gap, 75% coverage and floor of 5 are still
+    analyst choices awaiting review.
 
 Every O*NET figure is a job-mix (composition) estimate: ratings are national and
 fixed at their rating date, so skills changing inside an occupation do not show.

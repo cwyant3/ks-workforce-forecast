@@ -1,4 +1,5 @@
 """The Skills tab renders every view through the real app without an exception."""
+import re
 from pathlib import Path
 
 import pytest
@@ -45,8 +46,31 @@ def test_matcher_reads_pasted_text_locally(app):
     assert len(scores) == 5 and scores == sorted(scores, reverse=True)
 
 
-def test_ladder_bundle_checklist_reaches_top_rung(app):
+def test_ladder_lists_feeders_for_a_chosen_career(app):
+    from dashboard.skills_tab import LADDER_MODES
     _radio(app, "skills_view").set_value("Career ladder").run()
+    _radio(app, "skills_lad_mode").set_value(LADDER_MODES[0]).run()
+    pick = next(w for w in app.selectbox if w.key == "skills_fd_target")
+    pick.set_value(next(o for o in pick.options if o.endswith("(29-1141.00)"))).run()
+    assert not app.exception
+    text = " ".join(m.value for m in app.markdown)
+    assert "Critical skills (12)" in text and "Feeders from O\\*NET" in text
+    next(w for w in app.slider if w.key == "skills_fd_n").set_value(20).run()
+    next(w for w in app.toggle if w.key == "skills_fd_strict").set_value(True).run()
+    assert not app.exception
+    text = " ".join(m.value for m in app.markdown)
+    shown = int(re.search(r"Critical skills \((\d+)\)", text).group(1))
+    assert 12 < shown <= 20
+    pick = next(w for w in app.selectbox if w.key == "skills_fd_target")
+    pick.set_value(next(o for o in pick.options if o.startswith("Dishwashers ("))).run()
+    assert not app.exception
+    assert any("too few to sort feeders" in i.value for i in app.info)
+
+
+def test_ladder_bundle_checklist_reaches_top_rung(app):
+    from dashboard.skills_tab import LADDER_MODES
+    _radio(app, "skills_view").set_value("Career ladder").run()
+    _radio(app, "skills_lad_mode").set_value(LADDER_MODES[1]).run()
     boxes = [c for c in app.checkbox if c.key and c.key.startswith("skills_lad_mod_")]
     assert boxes
     for box in boxes:

@@ -29,6 +29,8 @@ TYPE_LABELS = {"essential_skill": "Essential skills", "transferable_skill": "Tra
 SOURCE_COLORS = {"Retirements and other exits": GOLD, "Moves to other occupations": BLUE, "Growth": TEAL}
 DEFAULT_OCCUPATION = "47-2111"
 DEFAULT_PROGRAM = "46.0302"
+DEFAULT_TARGET = "49-2094.00"
+LADDER_MODES = ["Build into a chosen career", "Worked example: electrician to automation"]
 
 
 # ── Data ─────────────────────────────────────────────────────────────────────
@@ -599,6 +601,147 @@ def render_matcher():
 
 # ── View 6: career ladder ────────────────────────────────────────────────────
 def render_ladder():
+    mode = st.radio("Career ladder", LADDER_MODES, horizontal=True, key="skills_lad_mode",
+                    label_visibility="collapsed")
+    if mode == LADDER_MODES[0]:
+        render_feeders()
+    else:
+        render_worked_example()
+    _compare_any_two()
+
+
+def _kansas_pay() -> pd.Series:
+    pay = load_tables()["oews_pay_percentiles_s20"]
+    return pay.set_index("soc_code").a_median if not pay.empty else pd.Series(dtype=float)
+
+
+def _kansas_openings() -> pd.Series:
+    proj = load_tables()["ks_occ_proj_state_s20"]
+    if proj.empty:
+        return pd.Series(dtype=float)
+    return sf.detailed(proj).drop_duplicates("soc_code").set_index("soc_code").annual_openings
+
+
+def _onet_labels(space: stl.SkillSpace) -> list[str]:
+    occ = load_tables()["onet_occupations"]
+    rated = occ[occ.rated & occ.onet_code.isin(space.IM.index)].sort_values("onet_title")
+    return [f"{r.onet_title} ({r.onet_code})" for r in rated.itertuples()]
+
+
+def _code_of(label: str) -> str:
+    return label.rsplit("(", 1)[1].rstrip(")")
+
+
+def _feeder_table(frame: pd.DataFrame, openings: pd.Series, *, related: bool, reasons: bool = False):
+    out = pd.DataFrame({"Occupation": frame.title, "Role": frame.role,
+                        "Critical skills covered": (frame.coverage * 100).round(0),
+                        "At target level": [f"{a} of {b}" for a, b in zip(frame.n_ready, frame.n_critical)],
+                        "Average gap": frame.mean_gap.round(2)})
+    if reasons:
+        out["Why not a feeder"] = frame.reasons
+    out["Job Zone"] = frame.job_zone.map(_fmt)
+    out["Kansas median pay"] = frame.pay.map(_money)
+    out["Kansas openings a year"] = frame.soc_code.map(openings).map(_fmt)
+    if related:
+        out["O*NET related"] = frame.tier + " · " + frame.listed
+    out["O*NET code"] = frame.onet_code
+    st.dataframe(out, hide_index=True, width="stretch", column_config={
+        "Critical skills covered": st.column_config.ProgressColumn(
+            "Critical skills covered", min_value=0, max_value=100, format="%d%%",
+            help="Share of the target's critical-skill profile already rated important here, counting each "
+                 "skill up to the target's level and weighting distinctive skills more.")})
+
+
+def render_feeders():
+    st.markdown("### Career ladder: which jobs build into this career?")
+    st.write("Pick a target career. The view finds the skills that set it apart, sorts O\\*NET's related "
+             "occupations into feeders, peers and steps beyond, then adds other occupations that already "
+             "share most of those skills.")
+    space = load_space()
+    labels = _onet_labels(space)
+    default = next((i for i, l in enumerate(labels) if l.endswith(f"({DEFAULT_TARGET})")), 0)
+    a, b = st.columns([3, 1])
+    with a:
+        target = _code_of(st.selectbox("Target career", labels, index=default, key="skills_fd_target"))
+    with b:
+        n = st.slider("Critical skills", stl.CRITICAL_MIN, stl.CRITICAL_MAX, stl.CRITICAL_MIN, key="skills_fd_n")
+    strict = st.toggle("Feeders must be in a lower Job Zone (leave off to allow the same Job Zone)",
+                       key="skills_fd_strict")
+    pay, openings = _kansas_pay(), _kansas_openings()
+    res = space.feeders(target, n, pay, strict_zone=strict)
+    soc = space.soc.get(target)
+    cards = [("Job Zone", _fmt(res["job_zone"])), ("Kansas median pay", _money(res["pay"])),
+             ("Kansas openings a year", _fmt(openings.get(soc)))]
+    for col, (head, value) in zip(metric_columns(3, "skills_fd_cards"), cards):
+        with col:
+            with st.container(border=True):
+                st.caption(head)
+                st.markdown(f"**{_md(value)}**")
+
+    crit = res["critical"]
+    st.markdown(f"#### 1. Critical skills ({len(crit)})")
+    st.caption("Skills and knowledge the target rates important (3 or more of 5) that set it apart, ranked by its "
+               "rating times how much the skill varies across occupations. Left out as common to most jobs "
+               "(rated important by two-thirds or more of occupations): "
+               + ", ".join(space.common_skills()) + ".")
+    if len(crit) < n:
+        st.caption(f"This career rates only {len(crit)} skills important that are not common to most jobs, so the "
+                   f"list has {len(crit)} rather than {n}.")
+    if len(crit):
+        st.dataframe(crit.assign(skill_type=crit.skill_type.map(TYPE_LABELS)).rename(columns={
+            "element": "Skill or knowledge", "skill_type": "Type", "importance": "Importance (1–5)",
+            "level": "Target level (0–7)"})[["Skill or knowledge", "Type", "Importance (1–5)",
+                                             "Target level (0–7)"]].round(2), hide_index=True, width="stretch")
+    if res["too_few"]:
+        st.info(f"Fewer than {stl.CRITICAL_FLOOR} distinctive skills: too few to sort feeders from peers "
+                "reliably. Use the comparison below to check a specific move.")
+        return
+
+    rel = res["related"]
+    feeders = rel[rel.role.isin(stl.FEEDER_ROLES)]
+    st.markdown(f"#### 2. Feeders from O\\*NET's related occupations ({len(feeders)})")
+    zone = "a lower Job Zone" if strict else "the same or a lower Job Zone"
+    st.caption(_md(f"Starting point: occupations O\\*NET lists as related to the target, or that list it. A feeder is "
+                   f"in {zone}, pays less in Kansas, and is on average at least {stl.FEEDER_GAP_MIN} O\\*NET level "
+                   "points below the target across the critical skills. Sorted by how much of the target's "
+                   "critical-skill profile it already covers."))
+    if feeders.empty:
+        st.info("No related occupation passes the feeder rules for this career.")
+    else:
+        show_all = len(feeders) > 15 and st.toggle(f"Show all {len(feeders)} feeders", key="skills_fd_all")
+        _feeder_table(feeders if show_all or len(feeders) <= 15 else feeders.head(15), openings, related=True)
+        if feeders.role.eq(stl.PAY_UNCHECKED).any():
+            st.caption("'Feeder, pay not checked': Kansas publishes no median pay for this occupation or the target, "
+                       "so only the Job Zone and skill-gap rules were applied.")
+    others = rel[~rel.role.isin(stl.FEEDER_ROLES)]
+    if len(others):
+        with st.expander(f"Related occupations that are peers or steps beyond ({len(others)})"):
+            _feeder_table(others, openings, related=True, reasons=True)
+
+    fill = res["fill_ins"]
+    st.markdown(f"#### 3. Other possible feeders: skill overlap only ({len(fill)})")
+    st.caption(f"Occupations not on O\\*NET's related list that pass the same feeder rules and already cover at least "
+               f"{stl.FILL_IN_MIN_COVERAGE:.0%} of the target's critical skills. Skill overlap does not show "
+               "licensing, certification or hiring barriers: check these with employers and faculty before "
+               "advising anyone.")
+    if fill.empty:
+        st.info("No other occupation passes the rules at that coverage.")
+    else:
+        _feeder_table(fill, openings, related=False)
+
+    pool = pd.concat([feeders, fill], ignore_index=True)
+    if len(pool):
+        st.markdown("#### 4. Skill gap from a feeder")
+        names = [f"{r.title} ({r.onet_code})" for r in pool.itertuples()]
+        src = _code_of(st.selectbox("Feeder", names, key="skills_fd_src"))
+        st.caption(f"O\\*NET related occupations: {space.related_tier(src, target)}.")
+        _gap_block(space, src, target, "skills_fd_gap")
+    st.caption("Feeders come from O\\*NET skill and knowledge ratings and related-occupation lists, which measure "
+               "similarity, not observed career moves. Pay is Kansas OEWS median annual pay; a feeder list is a "
+               "starting point for faculty and employer review, not a promised pathway.")
+
+
+def render_worked_example():
     st.markdown("### Career ladder: industrial electrician to automation control specialist")
     space = load_space()
     t = load_tables()
@@ -663,8 +806,13 @@ def render_ladder():
         st.caption(f"O\\*NET related occupations: {space.related_tier(c1, oc)}. The direct jump is longer.")
         _gap_block(space, c1, oc, "skills_lad_rob_b")
 
+
+def _compare_any_two():
+    space = load_space()
+    (_, c1), (_, c2) = stl.LADDER["main"]
+    title = space.title
     st.markdown("#### Compare any two occupations")
-    occ = t["onet_occupations"]
+    occ = load_tables()["onet_occupations"]
     rated = occ[occ.rated].sort_values("onet_title")
     labels = [f"{r.onet_title} ({r.onet_code})" for r in rated.itertuples()]
     a, b = st.columns(2)

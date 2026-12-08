@@ -255,6 +255,64 @@ def test_robotics_is_not_related_to_electricians_in_onet(space):
     assert space.related_tier("49-2094.00", "17-3024.01").startswith("Primary-Short")
 
 
+@pytest.fixture(scope="module")
+def ks_pay():
+    return pd.read_parquet(OUT / "oews_pay_percentiles_s20.parquet").set_index("soc_code").a_median
+
+
+def test_critical_skills_leave_out_skills_most_jobs_share(space):
+    common = set(space.common_skills())
+    assert {"Active Listening", "Speaking", "Critical Thinking"} <= common
+    for n in (stl.CRITICAL_MIN, stl.CRITICAL_MAX):
+        crit = space.critical_skills("29-1141.00", n)
+        assert len(crit) <= n and not common & set(crit.element)
+        assert (crit.importance >= stl.IMPORTANT).all() and crit.score.is_monotonic_decreasing
+
+
+def test_an_occupation_covers_its_own_critical_skills(space):
+    crit = space.critical_skills("49-2094.00")
+    cov = space.coverage("49-2094.00", crit, ["49-2094.00"]).iloc[0]
+    assert cov.coverage == pytest.approx(1.0) and cov.mean_gap == pytest.approx(0.0)
+    assert cov.n_ready == cov.n_critical == len(crit)
+
+
+def test_feeders_follow_the_recorded_rules(space, ks_pay):
+    res = space.feeders("29-1141.00", pay=ks_pay)
+    role = res["related"].set_index("onet_code").role
+    assert role["29-2061.00"] == "Feeder"            # LPN builds into RN
+    assert role["29-1171.00"] == "Step beyond"       # nurse practitioners sit above RN
+    feeders = res["related"][res["related"].role.eq("Feeder")]
+    assert (feeders.job_zone <= res["job_zone"]).all() and (feeders.pay < res["pay"]).all()
+    assert (feeders.mean_gap >= stl.FEEDER_GAP_MIN).all()
+
+
+def test_strict_job_zone_turns_same_zone_feeders_into_peers(space, ks_pay):
+    loose = space.feeders("49-2094.00", pay=ks_pay)["related"].set_index("onet_code")
+    strict = space.feeders("49-2094.00", pay=ks_pay, strict_zone=True)["related"].set_index("onet_code")
+    assert loose.role["47-2111.00"] == "Feeder"      # the recorded electrician step
+    assert strict.role["47-2111.00"] == "Peer" and "same Job Zone" in strict.reasons["47-2111.00"]
+
+
+def test_fill_ins_are_outside_the_related_list(space, ks_pay):
+    res = space.feeders("51-4041.00", pay=ks_pay)
+    fill = res["fill_ins"]
+    assert len(fill) and fill.soc_code.is_unique
+    assert not set(fill.onet_code) & set(res["related"].onet_code)
+    assert fill.role.isin(stl.FEEDER_ROLES).all() and (fill.coverage >= stl.FILL_IN_MIN_COVERAGE).all()
+
+
+def test_too_few_critical_skills_returns_no_feeders(space):
+    dish = next(c for c, t in space.title.items() if t == "Dishwashers")
+    res = space.feeders(dish)
+    assert res["too_few"] and res["related"].empty and res["fill_ins"].empty
+
+
+def test_missing_pay_is_flagged_not_passed(space):
+    res = space.feeders("49-2094.00", pay=pd.Series(dtype=float))
+    roles = set(res["related"].role)
+    assert "Feeder" not in roles and stl.PAY_UNCHECKED in roles
+
+
 def test_attribution_names_the_release_and_license():
     assert f"O*NET® {fetch_onet.ONET_RELEASE} Database" in fetch_onet.ONET_ATTRIBUTION
     assert "CC BY 4.0" in fetch_onet.ONET_ATTRIBUTION

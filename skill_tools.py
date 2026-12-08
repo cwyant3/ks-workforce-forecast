@@ -31,6 +31,16 @@ GAP_MIN = 0.5
 RATING_WEIGHT, TECH_WEIGHT = 0.75, 0.25
 HYBRID_MARGIN = 0.02
 MATCH_TYPES = ("essential_skill", "transferable_skill", "knowledge")
+# Feeder careers (Chris, 2026-12-08): critical skills are the target's important and distinctive skills,
+# 12 to 20 of them; O*NET related occupations are the starting point; a feeder is in a lower (or the same)
+# Job Zone, pays less in Kansas and leaves a minimum skill gap; other occupations fill in on skill overlap.
+CRITICAL_MIN, CRITICAL_MAX = 12, 20   # a cap: 44% of occupations have fewer than 12 such skills
+CRITICAL_FLOOR = 5            # below this many, a feeder comparison is not meaningful (analyst choice)
+COMMON_SHARE = 2 / 3          # rated important by this share of occupations = common to most jobs
+FEEDER_GAP_MIN = 0.3          # mean level shortfall across the critical skills, O*NET level points
+FILL_IN_MIN_COVERAGE = 0.75
+PAY_UNCHECKED = "Feeder, pay not checked"
+FEEDER_ROLES = ("Feeder", PAY_UNCHECKED)
 # Generic technology terms that match nearly every occupation.
 TECH_STOPLIST = {"controllers", "email software", "microsoft office software", "web browser software",
                  "microsoft excel", "microsoft word", "microsoft outlook", "spreadsheet software",
@@ -223,6 +233,107 @@ class SkillSpace:
     def related_tier(self, src: str, dst: str) -> str:
         r = self.related[self.related.onet_code.eq(src) & self.related.related_code.eq(dst)]
         return f"{r.tier.iloc[0]} (rank {r['rank'].iloc[0]})" if len(r) else "not listed as related"
+
+    # ---- feeder careers ------------------------------------------------
+    def common_skills(self) -> list[str]:
+        """Skills so many occupations rate important that they do not set any one job apart."""
+        share = (self.IM >= IMPORTANT).mean()
+        return sorted(share[share >= COMMON_SHARE].index)
+
+    def critical_skills(self, target: str, n: int = CRITICAL_MIN) -> pd.DataFrame:
+        """The target's important skills, common ones left out, ranked by rating times distinctiveness."""
+        im = self.IM.loc[target]
+        common = set(self.common_skills())
+        keep = [s for s in im.index if im[s] >= IMPORTANT and s not in common]
+        score = (self.X.loc[target, keep] * self.w[keep]).sort_values(ascending=False).head(n)
+        out = pd.DataFrame({"element": score.index, "importance": im[score.index].values,
+                            "level": self.LV.loc[target, score.index].values,
+                            "distinctiveness": self.w[score.index].values, "score": score.values})
+        out["skill_type"] = out.element.map(self.skill_type)
+        return out.reset_index(drop=True)
+
+    def coverage(self, target: str, critical: pd.DataFrame, codes: list[str]) -> pd.DataFrame:
+        """How much of the target's critical-skill profile each occupation already has."""
+        cs = list(critical.element)
+        w = self.w[cs].values
+        lv_t = self.LV.loc[target, cs].values.clip(min=1e-9)
+        codes = [c for c in codes if c in self.IM.index]
+        has = (self.IM.loc[codes, cs].fillna(0).values >= IMPORTANT)
+        lv = self.LV.loc[codes, cs].values
+        depth = np.where(has, np.minimum(lv / lv_t, 1.0), 0.0)
+        short = np.where(has, np.clip(lv_t - lv, 0, None), lv_t)
+        return pd.DataFrame({"onet_code": codes, "coverage": depth @ w / w.sum(),
+                             "mean_gap": short @ w / w.sum(),
+                             "n_ready": (has & (lv_t - lv < GAP_MIN)).sum(axis=1),
+                             "n_critical": len(cs)})
+
+    def _related_to(self, target: str) -> pd.DataFrame:
+        r = self.related
+        out = r[r.onet_code.eq(target)].rename(columns={"related_code": "code"})[["code", "tier", "rank"]]
+        back = r[r.related_code.eq(target)].rename(columns={"onet_code": "code"})[["code", "tier", "rank"]]
+        out = out.assign(listed="target lists it")
+        back = back.assign(listed="it lists the target")
+        both = pd.concat([out, back], ignore_index=True)
+        n = both.groupby("code").code.transform("size")
+        both.loc[n > 1, "listed"] = "both"
+        return both.drop_duplicates("code").rename(columns={"code": "onet_code"})
+
+    def feeders(self, target: str, n: int = CRITICAL_MIN, pay: pd.Series | None = None,
+                strict_zone: bool = False, fill_ins: int = 10) -> dict:
+        """Occupations that build into the target: O*NET related ones first, then skill-overlap fill-ins.
+
+        pay maps SOC code to Kansas median annual pay. A rule whose pay figure is missing is not applied.
+        """
+        critical = self.critical_skills(target, n)
+        pay = pay if pay is not None else pd.Series(dtype=float)
+        jz_t, pay_t = pd.to_numeric(self.job_zone.get(target), errors="coerce"), pay.get(self.soc.get(target))
+        soc_t = self.soc.get(target)
+        if len(critical) < CRITICAL_FLOOR:
+            return {"critical": critical, "related": pd.DataFrame(), "fill_ins": pd.DataFrame(),
+                    "job_zone": jz_t, "pay": pay_t, "too_few": True}
+
+        def classify(frame: pd.DataFrame) -> pd.DataFrame:
+            f = frame.copy()
+            f["title"] = f.onet_code.map(self.title)
+            f["soc_code"] = f.onet_code.map(self.soc)
+            f["job_zone"] = pd.to_numeric(f.onet_code.map(self.job_zone), errors="coerce")
+            f["pay"] = f.soc_code.map(pay)
+            zone_lower = f.job_zone < jz_t
+            zone_ok = zone_lower if strict_zone else f.job_zone <= jz_t
+            f["pay_checked"] = f.pay.notna() & pd.notna(pay_t)
+            pays_less = (f.pay < pay_t) | ~f.pay_checked
+            gap_ok = f.mean_gap >= FEEDER_GAP_MIN
+            beyond = (f.job_zone > jz_t) | (f.pay_checked & (f.pay > pay_t))
+            passes = zone_ok & pays_less & gap_ok
+            f["role"] = np.select([passes & f.pay_checked, passes, beyond],
+                                  ["Feeder", PAY_UNCHECKED, "Step beyond"], "Peer")
+            reasons = []
+            for r, z, p, g in zip(f.itertuples(), zone_ok, pays_less, gap_ok):
+                why = []
+                if not z:
+                    why.append("higher Job Zone" if r.job_zone > jz_t else "same Job Zone")
+                if not p:
+                    why.append("pays as much or more in Kansas")
+                if not g:
+                    why.append("about the same skill levels")
+                reasons.append("; ".join(why))
+            f["reasons"] = reasons
+            return f
+
+        rel = self._related_to(target)
+        rel = rel[rel.onet_code.isin(self.IM.index) & rel.onet_code.ne(target)]
+        related = classify(rel.merge(self.coverage(target, critical, list(rel.onet_code)), on="onet_code"))
+        related = related[related.soc_code.ne(soc_t)]
+        related["order"] = related.role.map({"Feeder": 0, PAY_UNCHECKED: 0, "Peer": 1, "Step beyond": 2})
+        related = related.sort_values(["order", "coverage"], ascending=[True, False]).drop(columns="order")
+
+        others = [c for c in self.IM.index if c != target and c not in set(rel.onet_code)]
+        fill = classify(self.coverage(target, critical, others))
+        fill = fill[fill.role.isin(FEEDER_ROLES) & (fill.coverage >= FILL_IN_MIN_COVERAGE) & fill.soc_code.ne(soc_t)
+                    & ~fill.soc_code.isin(related.soc_code)]
+        fill = fill.sort_values("coverage", ascending=False).drop_duplicates("soc_code").head(fill_ins)
+        return {"critical": critical, "related": related.reset_index(drop=True),
+                "fill_ins": fill.reset_index(drop=True), "job_zone": jz_t, "pay": pay_t, "too_few": False}
 
     def bundle(self, base: str, family: list[str], min_support: int = 2) -> pd.DataFrame:
         """Elements that together define a top rung, earned in any order."""

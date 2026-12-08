@@ -2910,3 +2910,28 @@ Notes:          No LAUS entry exists for the 2026-11-04 firing because that run 
                 lost: a November run would also have been a no-op, since the 2026
                 annual average is not yet published. Monthly runs will keep
                 returning no-op until it publishes (early 2027).
+
+## [2026-12-08] O*NET | refreshed (new source; Skills tab published)
+Vintage before: none (no O*NET layer)
+Vintage after:  O*NET 31.0 Database (August 2026, CC BY 4.0) + O*NET-SOC 2019 to SOC 2018
+                crosswalk; tools from the O*NET 30.2 archive (last release with Tools Used);
+                Kansas OEWS May 2025 pay percentiles for the career ladder
+Checked:        fetch_onet.py confirmed the ZIP's Read Me names release 31.0; the releases
+                page (db_releases.html) names 31.0 as the current production release
+Outputs changed: commit b475408 added occupation_skill_profile.parquet, onet_occupations,
+                onet_technology, onet_related, onet_titles and oews_pay_percentiles_s20
+                (data/outputs), crosswalks/onet_soc2019_soc2018.csv, the Skills tab
+                (dashboard/skills_tab.py), skill_flows.py, skill_tools.py and tests.
+                Pressure release 20261202T180748_1326de40 unchanged.
+Validation:     pass. validate_outputs.py --state 20 --pressure passed; pytest 439 passed,
+                4 skipped (fresh --basetemp); Skills tab checked locally at desktop and
+                375px widths. Hosted check: origin feat/cognitive-layer, main and master
+                fast-forwarded 291cf83 -> b475408 on Chris's word; the app was asleep and
+                was woken; Full Explorer > Skills shows the career ladder top-rung pay
+                headline $82,040-$89,740 with 4 bundle modules, and Sedgwick County
+                forecast retirements 2026-2035 of 56,066, matching the local app.
+Notes:          The Skills tab appears in Full Explorer and Executive Narrative modes only
+                (Kansas). Chris confirmed the ladder modules on b475408; module lengths
+                remain drafts for faculty and employer review, and the bundle-to-pay link
+                still needs posting salary data. Methods: docs/skills-layer.md. Release
+                watch: fetch_onet.py warns when a release newer than 31.0 is listed.
